@@ -33,7 +33,7 @@ import { seal, unseal } from "../src/gold/engine/seal";
 import { LiveState } from "../src/gold/engine/live";
 import { SOURCES, Source, SourceId, fetchHistory, fetchNews, fetchPeers, probe } from "../src/gold/data/feed";
 import { ladderStep } from "./ladder";
-import { followLab } from "./labstrategy";
+import { followLab, labChampion } from "./labstrategy";
 
 const DAY = 864e5;
 const MAX_THOUGHTS = 150;
@@ -457,6 +457,12 @@ export async function runOnce(): Promise<ServerState> {
   // a breaking story pauses new entries like a scheduled announcement does
   const env = { m, settings, news: [...news, ...(media ? mediaShocks(media.headlines, now) : [])], threshold, media: media?.history };
   const alerts: [string, string][] = [];
+  // the first confirmed champion of the lab (and every new one): worth a phone alert
+  if (labChampion && state.championSeen !== labChampion.id) {
+    state.championSeen = labChampion.id;
+    think("info", `Le labo a un champion confirmé : ${labChampion.id} (${labChampion.text}). Le bot démo le suit.`);
+    alerts.push(["AURUM — champion du labo 🏆", `${labChampion.id} a tenu 30 jours sur des prix nouveaux : ${labChampion.text}. Le bot démo le suit dès maintenant. L'argent réel reste verrouillé : c'est toi qui décides.`]);
+  }
   if (!state.lastProcessedT) {
     state.lastProcessedT = closed[last].t + tfMs; // first run: trade from now on, no retroactive trades
   } else {

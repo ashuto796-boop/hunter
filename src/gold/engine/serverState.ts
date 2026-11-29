@@ -55,6 +55,7 @@ export interface ServerState {
   autoThreshold: number;
   trainedAt: number;
   trainedFor?: string; // lab strategy the brain was trained for
+  championSeen?: string; // last lab champion the owner was alerted about
   agents?: AgentsState; // shadow panel of six Claude agents (never blocks a trade)
   training: TrainingResult | null;
   decision: Decision | null;

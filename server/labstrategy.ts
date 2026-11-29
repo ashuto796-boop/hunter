@@ -25,7 +25,7 @@ interface Entry {
   id: string;
   spec: Spec;
   status: string;
-  m: { train: { sumR: number; days: number }; valid: { sumR: number; days: number }; live: { sumR: number; days: number }; perYear: number; dd: number };
+  m: { train: { sumR: number; days: number }; valid: { sumR: number; days: number }; live: { sumR: number; days: number; n: number }; perYear: number; dd: number };
 }
 export interface LabFollow {
   id: string;
@@ -52,12 +52,19 @@ export function pickStrategy(lab: { champion: string | null; entries: Entry[] },
 
 // Reads the lab and applies its pick to this run (settings + rules). Returns what is followed, or
 // the previous choice when the lab cannot be read (a failed read never changes the strategy).
+// The lab's confirmed champion as read on this run (null when there is none yet, undefined when the
+// lab could not be read): the server raises a phone alert the first time it sees one
+export let labChampion: { id: string; text: string } | null | undefined;
+
 export async function followLab(settings: Settings, prev: LabFollow | undefined, log: (...m: unknown[]) => void): Promise<LabFollow | undefined> {
   let follow = prev;
   try {
     const r = await fetch(`${LAB_URL}?t=${Date.now()}`, { cache: "no-store" });
     if (r.ok) {
-      const pick = pickStrategy(await r.json(), prev?.id);
+      const lab = await r.json();
+      const champ = lab.entries.find((e: Entry) => e.id === lab.champion) as Entry | undefined;
+      labChampion = champ ? { id: champ.id, text: `bougies ${tfLabel(champ.spec.tf)}, seuil ${champ.spec.threshold}, environ ${Math.round(champ.m.perYear)} trades par an ; ${champ.m.live.n} trades et ${champ.m.live.sumR >= 0 ? "+" : ""}${champ.m.live.sumR.toFixed(1)}R sur ${Math.round(champ.m.live.days)} jours de prix nouveaux` } : null;
+      const pick = pickStrategy(lab, prev?.id);
       if (pick && pick.id !== prev?.id) {
         follow = { id: pick.id, spec: pick.spec, since: Date.now(), text: `bougies ${tfLabel(pick.spec.tf)}, seuil ${pick.spec.threshold}, environ ${Math.round(pick.m.perYear)} trades par an, ${pick.status}` };
         log(`labo : le bot suit maintenant ${pick.id} (${prev?.id ?? "stratégie AURUM 5 min"} avant)`);
