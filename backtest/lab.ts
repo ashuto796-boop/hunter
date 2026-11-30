@@ -428,10 +428,14 @@ function merge() {
   state.updatedAt = Date.now();
   state.dataFrom = from;
   state.dataTo = to;
-  // champion: the confirmed rule set that did best on everything it never chose on (validation + live)
+  // champion: among the confirmed rule sets, the most robust (the same measure the demo bot uses:
+  // the worse of its two periods minus a quarter of its worst drawdown per year), so that hundreds
+  // confirming together do not crown the luckiest; ties go to the best result on new prices. The
+  // reigning champion keeps its title while it stays confirmed, unless one is 10 % better.
   const yearly = (e: Entry) => (e.m.valid.sumR + e.m.live.sumR) / Math.max(0.25, (e.m.valid.days + e.m.live.days) / 365);
-  const confirmed = state.entries.filter((e) => e.status === "confirmée").sort((a, b) => yearly(b) - yearly(a));
-  state.champion = confirmed[0]?.id ?? null;
+  const confirmed = state.entries.filter((e) => e.status === "confirmée").sort((a, b) => robust(b) - robust(a) || b.m.live.sumR - a.m.live.sumR);
+  const reigning = confirmed.find((e) => e.id === state.champion);
+  state.champion = reigning && confirmed[0] && robust(confirmed[0]) < robust(reigning) + 0.1 * Math.abs(robust(reigning)) ? reigning.id : (confirmed[0]?.id ?? null);
   const qualified = state.entries.filter((e) => e.status === "qualifiée" || e.status === "confirmée");
   state.history.push({ t: state.updatedAt, tried, qualified: qualified.length, champion: state.champion });
   state.history = state.history.slice(-120);
@@ -457,7 +461,7 @@ function merge() {
     "",
     `Cette nuit : ${tried} nouvelles règles essayées. Depuis le début : ${state.tried}. Qualifiées aujourd'hui : ${qualified.length}. Confirmées : ${confirmed.length}.`,
     "",
-    "Méthode : classement sur 2021-2024 seulement ; qualifiée si 2025 → jour de découverte gagne aussi (facteur de profit ≥ 1,1, pire repli ≤ 25R) ; confirmée après au moins 30 jours et 3 trades gagnants sur des prix qui n'existaient pas quand elle a été trouvée, et un écart de prix 50 % plus large encore gagnant ; retirée si elle perd 3R sur ces 30 jours, ou 6R à tout moment.",
+    "Méthode : classement sur 2021-2024 seulement ; champion = la confirmée la plus robuste (le moins bon de ses deux périodes, moins un quart de son pire repli par an), qui garde son titre tant qu'elle reste confirmée sauf si une autre fait 10 % mieux ; qualifiée si 2025 → jour de découverte gagne aussi (facteur de profit ≥ 1,1, pire repli ≤ 25R) ; confirmée après au moins 30 jours et 3 trades gagnants sur des prix qui n'existaient pas quand elle a été trouvée, et un écart de prix 50 % plus large encore gagnant ; retirée si elle perd 3R sur ces 30 jours, ou 6R à tout moment.",
     "",
     "## Champion",
     "",
