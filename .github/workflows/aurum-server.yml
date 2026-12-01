@@ -70,6 +70,31 @@ jobs:
           AURUM_PASSPHRASE: ${{ secrets.AURUM_PASSPHRASE }}
         run: bash server/session.sh
 
+      - name: Keep the lab searching
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # GitHub runs scheduled workflows late or not at all; the server's sessions are reliable
+        # (one every 5 h 40), so each one also starts a lab round when the last began over 5 h ago
+        run: |
+          API="https://api.github.com/repos/${{ github.repository }}/actions/workflows/aurum-lab.yml"
+          curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API/runs?per_page=1" > lab-runs.json
+          if python3 -c "
+          import json, sys, datetime as d
+          r = json.load(open('lab-runs.json'))['workflow_runs']
+          if not r: sys.exit(0)
+          last = r[0]
+          if last['status'] != 'completed': sys.exit(1)
+          age = d.datetime.now(d.timezone.utc) - d.datetime.fromisoformat(last['created_at'].replace('Z', '+00:00'))
+          sys.exit(0 if age.total_seconds() > 5 * 3600 else 1)
+          "; then
+            curl -fsS -X POST -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
+              "$API/dispatches" -d '{"ref":"main"}' && echo "Tour de labo lancé."
+          else
+            echo "Labo récent ou en cours : rien à lancer."
+          fi
+
       - name: Start the next session
         if: ${{ !cancelled() }}
         env:
