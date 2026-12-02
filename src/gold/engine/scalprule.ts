@@ -317,7 +317,7 @@ export interface LabEntry {
   id: string;
   rule: SRule;
   status: string;
-  m: { train: { sumR: number; days: number }; valid: { sumR: number; days: number }; live: { sumR: number; days: number }; dd: number };
+  m: { train: { sumR: number; days: number }; valid: { sumR: number; days: number }; live: { sumR: number; days: number; n: number }; dd: number };
 }
 const perYr = (sumR: number, days: number) => sumR / Math.max(0.25, days / 365);
 export const robustScore = (e: LabEntry) =>
@@ -327,7 +327,10 @@ export function labPick(lab: { champion: string | null; entries: LabEntry[] }, c
   const ok = lab.entries.filter((e) => runnable(e.rule));
   const champ = ok.find((e) => e.id === lab.champion);
   if (champ) return champ;
-  const good = (e: LabEntry) => e.status === "qualifiée" || e.status === "confirmée";
+  // a rule clearly failing on new prices (15+ trades, 3R or more lost) is left before the lab's
+  // own cut (5R over 20 trades): the account moves to one that still holds
+  const failing = (e: LabEntry) => e.m.live.n >= 15 && e.m.live.sumR <= -3;
+  const good = (e: LabEntry) => (e.status === "qualifiée" || e.status === "confirmée") && !failing(e);
   const best = ok.filter(good).sort((a, b) => robustScore(b) - robustScore(a))[0] ?? null;
   const cur = ok.find((e) => e.id === current);
   if (cur && good(cur) && best && robustScore(best) < robustScore(cur) + 0.1 * Math.abs(robustScore(cur))) return cur;

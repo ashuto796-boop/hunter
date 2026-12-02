@@ -39,7 +39,10 @@ export const robust = (e: Entry) =>
   Math.min(perYr(e.m.train.sumR, e.m.train.days), perYr(e.m.valid.sumR + e.m.live.sumR, e.m.valid.days + e.m.live.days)) -
   (0.25 * e.m.dd) / Math.max(1, (e.m.train.days + e.m.valid.days + e.m.live.days) / 365);
 const yearly = robust;
-const good = (e: Entry) => e.status === "qualifiée" || e.status === "confirmée";
+// a strategy clearly failing on new prices (5+ trades, 3R or more lost) is left before the lab's
+// own cut (3R over 30 days, or 6R): the bot moves to one that still holds
+const failing = (e: Entry) => e.m.live.n >= 5 && e.m.live.sumR <= -3;
+const good = (e: Entry) => (e.status === "qualifiée" || e.status === "confirmée") && !failing(e);
 
 export function pickStrategy(lab: { champion: string | null; entries: Entry[] }, current: string | undefined): Entry | null {
   const champ = lab.entries.find((e) => e.id === lab.champion);
