@@ -58,6 +58,17 @@ export function pickStrategy(lab: { champion: string | null; entries: Entry[] },
 // The lab's confirmed champion as read on this run (null when there is none yet, undefined when the
 // lab could not be read): the server raises a phone alert the first time it sees one
 export let labChampion: { id: string; text: string } | null | undefined;
+// first candle of the lab's history (ms): the origin of its retraining grid (labRetrainPoint)
+export let labDataFrom: number | undefined;
+
+// The lab retrains the brain every 5 days, from 72 days after its first candle, on the
+// trainDays + 10 days before each point, without announcements (backtest/research.ts). The server
+// follows the same grid so the bot plays the strategy the lab measured. Returns the last grid
+// point at or before `now`.
+export const labRetrainPoint = (dataFrom: number, tfMin: number, now: number) => {
+  const DAY = 864e5, origin = Math.floor(dataFrom / (tfMin * 60000)) * tfMin * 60000 + 72 * DAY;
+  return origin + Math.floor((now - origin) / (5 * DAY)) * 5 * DAY;
+};
 
 export async function followLab(settings: Settings, prev: LabFollow | undefined, log: (...m: unknown[]) => void): Promise<LabFollow | undefined> {
   let follow = prev;
@@ -65,6 +76,7 @@ export async function followLab(settings: Settings, prev: LabFollow | undefined,
     const r = await fetch(`${LAB_URL}?t=${Date.now()}`, { cache: "no-store" });
     if (r.ok) {
       const lab = await r.json();
+      if (typeof lab.dataFrom === "number" && lab.dataFrom > 0) labDataFrom = lab.dataFrom;
       const champ = lab.entries.find((e: Entry) => e.id === lab.champion) as Entry | undefined;
       labChampion = champ ? { id: champ.id, text: `bougies ${tfLabel(champ.spec.tf)}, seuil ${champ.spec.threshold}, environ ${Math.round(champ.m.perYear)} trades par an ; ${champ.m.live.n} trades et ${champ.m.live.sumR >= 0 ? "+" : ""}${champ.m.live.sumR.toFixed(1)}R sur ${Math.round(champ.m.live.days)} jours de prix nouveaux` } : null;
       const pick = pickStrategy(lab, prev?.id);

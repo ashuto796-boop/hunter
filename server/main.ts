@@ -33,7 +33,7 @@ import { seal, unseal } from "../src/gold/engine/seal";
 import { LiveState } from "../src/gold/engine/live";
 import { SOURCES, Source, SourceId, fetchHistory, fetchNews, fetchPeers, probe } from "../src/gold/data/feed";
 import { ladderStep } from "./ladder";
-import { followLab, labChampion } from "./labstrategy";
+import { followLab, labChampion, labDataFrom, labRetrainPoint } from "./labstrategy";
 
 const DAY = 864e5;
 const MAX_THOUGHTS = 150;
@@ -405,7 +405,8 @@ export async function runOnce(): Promise<ServerState> {
   if (lab && labChanged && prev?.settings.tf === tf) think("info", `Le bot suit maintenant la stratégie ${lab.id} du labo : ${lab.text}.`);
   state.lab = lab;
 
-  const days = settings.trainDays + 10;
+  // following the lab: a few more days, so the training window of its last grid point is complete
+  const days = settings.trainDays + 10 + (lab ? 6 : 0);
   log(`chargement ${days} j de ${src.symbol} M${tf}…`);
   const [all, peers, news, press] = await Promise.all([
     fetchHistory(src, tf, days),
@@ -431,16 +432,32 @@ export async function runOnce(): Promise<ServerState> {
   const last = closed.length - 1;
   log(`${closed.length} bougies, argent ${peers.xag?.length ?? 0} h, dollar ${peers.eur?.length ?? 0} h, ${news.length} annonces`);
 
+  // following a lab strategy: retrain on the lab's own 5-day grid, on the same window, as it measured
+  const gridT = lab && labDataFrom ? labRetrainPoint(labDataFrom, tf, now) : null;
   const needTrain =
     !state.trainedAt ||
     !state.st.mem?.total || // no lessons yet (first run of a version with memory): learn them from history now
-    now - state.trainedAt > retrainMs ||
+    (gridT !== null ? state.trainedAt < gridT : now - state.trainedAt > retrainMs) ||
     state.trainedFor !== lab?.id || // trained for other rules (a new lab strategy): learn them now
     state.settings.mode !== settings.mode ||
     state.settings.trainDays !== settings.trainDays;
   if (needTrain) {
     const t0 = Date.now();
-    const tr = await train({ m, settings, news }, src.id);
+    const tr =
+      gridT !== null
+        ? await train(
+            {
+              m: buildMarket(
+                closed.filter((k) => k.t >= gridT - (settings.trainDays + 10) * DAY && k.t < gridT),
+                tf,
+                { xag: peers.xag?.filter((k) => k.t >= gridT - 100 * DAY && k.t < gridT), eur: peers.eur?.filter((k) => k.t >= gridT - 100 * DAY && k.t < gridT) },
+              ),
+              settings,
+              news: [],
+            },
+            src.id,
+          )
+        : await train({ m, settings, news }, src.id);
     state.st.brain = tr.st.brain;
     state.st.ctx = tr.st.ctx;
     state.st.mem = tr.st.mem;
