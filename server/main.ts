@@ -33,7 +33,7 @@ import { seal, unseal } from "../src/gold/engine/seal";
 import { LiveState } from "../src/gold/engine/live";
 import { SOURCES, Source, SourceId, fetchHistory, fetchNews, fetchPeers, probe } from "../src/gold/data/feed";
 import { ladderStep } from "./ladder";
-import { followLab, labChampion, labDataFrom, labRetrainPoint } from "./labstrategy";
+import { followLab, labChampion, labDataFrom, labRetrainPoint, peekLab } from "./labstrategy";
 
 const DAY = 864e5;
 const MAX_THOUGHTS = 150;
@@ -59,16 +59,17 @@ interface Config {
   retrainMs: number;
   pressMs: number; // how often Claude re-reads the press (when a key is set)
   broker: BrokerConfig;
+  followLab: boolean; // the demo bot plays the lab's pick (true) or the strategy of this file (false)
 }
 
 function loadConfig(): Config {
   const raw = existsSync(CONFIG)
-    ? (JSON.parse(readFileSync(CONFIG, "utf8")) as Partial<Settings> & { retrainHours?: number; pressHours?: number; broker?: Partial<BrokerConfig> })
+    ? (JSON.parse(readFileSync(CONFIG, "utf8")) as Partial<Settings> & { retrainHours?: number; pressHours?: number; broker?: Partial<BrokerConfig>; followLab?: boolean })
     : {};
-  const { retrainHours = 20, pressHours = 3, broker = {}, ...rest } = raw;
+  const { retrainHours = 20, pressHours = 3, broker = {}, followLab = true, ...rest } = raw;
   const settings: Settings = { ...DEFAULT_SETTINGS, ...rest, server: false };
   const source = rest.source && rest.source !== "sim" ? rest.source : "auto";
-  return { settings, source, retrainMs: retrainHours * 3_600_000, pressMs: pressHours * 3_600_000, broker: { ...DEFAULT_BROKER, ...broker } };
+  return { settings, source, retrainMs: retrainHours * 3_600_000, pressMs: pressHours * 3_600_000, broker: { ...DEFAULT_BROKER, ...broker }, followLab };
 }
 
 // Claude re-reads the press every few hours while gold trades, when new headlines came in
@@ -369,10 +370,12 @@ async function brokerStep(state: ServerState, cfg: BrokerConfig, realGold: boole
 }
 
 export async function runOnce(): Promise<ServerState> {
-  const { settings, source: pref, retrainMs, pressMs, broker } = loadConfig();
+  const { settings, source: pref, retrainMs, pressMs, broker, followLab: useLab } = loadConfig();
   const prev = loadState();
   // the demo bot plays the nightly lab's best strategy (settings + rules), the owner's choice
-  const lab = await followLab(settings, prev?.lab, log);
+  // (the owner can keep the demo bot on the strategy of server/config.json: "followLab": false)
+  const lab = useLab ? await followLab(settings, prev?.lab, log) : undefined;
+  if (!useLab) await peekLab(log); // still watch for the lab's champion (phone alert)
   const labChanged = prev?.lab?.id !== lab?.id; // read before state (= prev) takes the new one
   const tf = settings.tf;
   const tfMs = tf * 60000;
@@ -477,8 +480,9 @@ export async function runOnce(): Promise<ServerState> {
   // the first confirmed champion of the lab (and every new one): worth a phone alert
   if (labChampion && state.championSeen !== labChampion.id) {
     state.championSeen = labChampion.id;
-    think("info", `Le labo a un champion confirmé : ${labChampion.id} (${labChampion.text}). Le bot démo le suit.`);
-    alerts.push(["AURUM — champion du labo 🏆", `${labChampion.id} a tenu 30 jours sur des prix nouveaux : ${labChampion.text}. Le bot démo le suit dès maintenant. L'argent réel reste verrouillé : c'est toi qui décides.`]);
+    const follows = useLab ? "Le bot démo le suit dès maintenant." : "Le bot démo reste sur sa stratégie : dis-moi si tu veux qu'il suive le champion.";
+    think("info", `Le labo a un champion confirmé : ${labChampion.id} (${labChampion.text}). ${follows}`);
+    alerts.push(["AURUM — champion du labo 🏆", `${labChampion.id} a tenu 30 jours sur des prix nouveaux : ${labChampion.text}. ${follows} L'argent réel reste verrouillé : c'est toi qui décides.`]);
   }
   if (!state.lastProcessedT) {
     state.lastProcessedT = closed[last].t + tfMs; // first run: trade from now on, no retroactive trades
