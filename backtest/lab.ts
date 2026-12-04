@@ -335,11 +335,19 @@ async function worker() {
 
   // 2. search: half random, half refinements of the best rule sets so far
   const seen = new Set(state.entries.map((e) => e.id));
-  const parents = state.entries
-    .filter((e) => e.status !== "rejetée")
-    .sort((a, b) => b.m.score - a.m.score)
-    .slice(0, 30);
-  const rnd = mulberry(Math.floor(NOW / DAY) * 1000 + k);
+  // parents to refine: the 15 best on 2021-2024 (exploration), and the 15 most robust qualified ones
+  // that also win on prices that did not exist when they were found (where a champion will come
+  // from). Their children start their own 30 days from zero, so confirmation stays honest.
+  const perYr = (r: number, days: number) => r / Math.max(0.25, days / 365);
+  const robust = (e: Entry) => Math.min(perYr(e.m.train.sumR, e.m.train.days), perYr(e.m.valid.sumR + e.m.live.sumR, e.m.valid.days + e.m.live.days)) - (0.25 * e.m.dd) / Math.max(1, (e.m.train.days + e.m.valid.days + e.m.live.days) / 365);
+  const byScore = state.entries.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score).slice(0, 15);
+  const holding = state.entries
+    .filter((e) => (e.status === "qualifiée" || e.status === "confirmée") && e.m.live.days >= 5 && e.m.live.sumR > 0 && !byScore.includes(e))
+    .sort((a, b) => robust(b) - robust(a))
+    .slice(0, 15);
+  const parents = [...holding, ...byScore];
+  // a new random walk each round (rounds of the same day used to repeat the same one)
+  const rnd = mulberry(Math.floor(NOW / 60000) * 1000 + k);
   let tried = 0;
   while (Date.now() < deadline) {
     const refine = parents.length > 0 && rnd() < 0.5;
