@@ -482,15 +482,19 @@ function merge() {
     ...(() => {
       const road = state.entries
         .filter((e) => e.status === "qualifiée" && e.origin !== "référence" && e.m.live.sumR > 0)
-        .sort((a, b) => b.m.live.days - a.m.live.days || b.m.live.sumR - a.m.live.sumR)
+        // first those that already have their 3 trades on new prices (only the days are missing), then by days
+        .sort((a, b) => Number(b.m.live.n >= 3) - Number(a.m.live.n >= 3) || b.m.live.days - a.m.live.days || b.m.live.sumR - a.m.live.sumR)
         .slice(0, 10);
+      const due = (e: Entry) => new Date(e.foundAt + 30 * DAY).toISOString().slice(0, 10).split("-").reverse().join("/");
       if (!road.length) return ["Aucune pour l'instant."];
       return [
         `${state.entries.filter((e) => e.status === "qualifiée" && e.m.live.days >= 10 && e.m.live.sumR > 0).length} stratégies ont au moins 10 jours de prix nouveaux et y gagnent.`,
         "",
-        "| Règle | Jours en direct | Trades en direct | Résultat en direct | Réglages |",
-        "|---|---|---|---|---|",
-        ...road.map((e) => `| ${e.id} | ${e.m.live.days.toFixed(0)} / 30 | ${e.m.live.n} / 3 | ${fR(e.m.live.sumR)} | ${describe(e.spec)} |`),
+        `${state.entries.filter((e) => e.status === "qualifiée" && e.m.live.n >= 3 && e.m.live.sumR > 0).length} ont déjà leurs 3 trades gagnants sur les prix nouveaux : il ne leur manque que les jours.`,
+        "",
+        "| Règle | Jours en direct | Trades en direct | Résultat en direct | Confirmable le | Réglages |",
+        "|---|---|---|---|---|---|",
+        ...road.map((e) => `| ${e.id} | ${e.m.live.days.toFixed(0)} / 30 | ${e.m.live.n} / 3 | ${fR(e.m.live.sumR)} | ${due(e)} | ${describe(e.spec)} |`),
       ];
     })(),
     "",
