@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { RaceCard } from "../ui/Race";
 import { Fold, FoldGroup } from "../ui/Fold";
 import { useGold } from "../store";
 import { bot } from "../bot";
@@ -233,6 +234,7 @@ export function Lab() {
         </section>
       )}
 
+      <RaceCard />
       <FoldGroup label="Détails" />
       <Fold id="lab.mc" title="Monte-Carlo" hint="l'éventail des issues possibles">
         <MonteCarloCard trades={tr.trades} capital={capital} />

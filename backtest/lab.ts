@@ -514,6 +514,21 @@ function merge() {
     "",
   ].join("\n");
   writeFileSync(opt("report", "lab.md"), md);
+  // a small file the phone app reads to show the race to the champion (lab.json is megabytes)
+  const winning = state.entries.filter((e) => e.status === "qualifiée" && e.m.live.sumR > 0 && e.origin !== "référence");
+  const race = {
+    updatedAt: state.updatedAt,
+    champion: champ ? { id: champ.id, text: describe(champ.spec) } : null,
+    tried: state.tried,
+    qualified: qualified.length,
+    holding: winning.filter((e) => e.m.live.days >= 10).length,
+    ready: winning.filter((e) => e.m.live.n >= 3).length,
+    top: winning
+      .sort((a, b) => Number(b.m.live.n >= 3) - Number(a.m.live.n >= 3) || b.m.live.days - a.m.live.days || b.m.live.sumR - a.m.live.sumR)
+      .slice(0, 8)
+      .map((e) => ({ id: e.id, days: Math.round(e.m.live.days), n: e.m.live.n, r: Math.round(e.m.live.sumR * 10) / 10, due: e.foundAt + 30 * DAY, perYear: Math.round(e.m.perYear), text: describe(e.spec) })),
+  };
+  writeFileSync(opt("race", "race.json"), JSON.stringify(race));
   console.log(md);
 }
 

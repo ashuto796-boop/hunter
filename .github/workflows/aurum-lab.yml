@@ -245,7 +245,7 @@ jobs:
         run: |
           mkdir -p out state
           RESTORE=""; if [ -f restore/lab.json ]; then RESTORE="--restore restore/lab.json"; fi
-          npx -y tsx@4.19.2 backtest/lab.ts --merge parts --data backtest/data --state state/lab.json --report out/lab.md --champion out/champion.json $RESTORE
+          npx -y tsx@4.19.2 backtest/lab.ts --merge parts --data backtest/data --state state/lab.json --report out/lab.md --champion out/champion.json --race out/race.json $RESTORE
           cp state/lab.json out/lab.json
           if [ -f m1/xau_m1.json ]; then
             NODE_OPTIONS=--max-old-space-size=4000 npx -y tsx@4.19.2 backtest/scalplab.ts --merge scalp-parts --m1 m1/xau_m1.json --state state/scalp.json --report out/scalp.md
@@ -255,7 +255,7 @@ jobs:
         run: |
           cd out
           git init -q -b aurum-lab
-          git add lab.json lab.md champion.json
+          git add lab.json lab.md champion.json race.json
           if [ -f scalp.json ]; then git add scalp.json scalp.md; fi
           git -c user.name="AURUM bot" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "AURUM : labo du $(date -u +%Y-%m-%d)"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" aurum-lab
