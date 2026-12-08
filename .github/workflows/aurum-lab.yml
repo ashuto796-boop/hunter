@@ -165,7 +165,7 @@ jobs:
           path: s-*.jsonl
 
   search:
-    needs: data
+    needs: [data, scalp-data]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -186,6 +186,31 @@ jobs:
         with:
           name: state
           path: state
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: m1
+          path: m1
+      - name: Build 5-minute candles from the 1-minute history
+        continue-on-error: true
+        run: |
+          python3 - <<'PY'
+          import json, os
+          if not os.path.exists("m1/xau_m1.json"):
+              raise SystemExit("pas de bougies 1 min : pas de stratégies 5 min cette fois")
+          out = {}
+          for t, o, h, l, c, s in json.load(open("m1/xau_m1.json")):
+              b = int(t) // 300 * 300
+              k = out.get(b)
+              if k is None:
+                  out[b] = [b * 1000, o, h, l, c]
+              else:
+                  k[2] = max(k[2], h); k[3] = min(k[3], l); k[4] = c
+          rows = [{"t": v[0], "o": v[1], "h": v[2], "l": v[3], "c": v[4], "v": 0} for _, v in sorted(out.items())]
+          json.dump(rows, open("backtest/data/xau_m5.json", "w"), separators=(",", ":"))
+          print(len(rows), "bougies 5 min")
+          PY
+          rm -rf m1
       - name: Search (3 at once)
         run: |
           npx -y tsx@4.19.2 --version >/dev/null

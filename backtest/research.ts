@@ -3,7 +3,7 @@
 // on 2025-2026 (never used to choose): an idea is kept only if it helps in both periods.
 //
 //   npx tsx backtest/research.ts --data backtest/data [--only name,name] [--wf]
-import { readFileSync, writeFileSync } from "fs";
+import { existsSync, readFileSync, writeFileSync } from "fs";
 import { aggregate, buildMarket, Peers } from "../src/gold/engine/features";
 import { newTraderState, simulate, warmupIndex } from "../src/gold/engine/trader";
 import { train } from "../src/gold/engine/training";
@@ -26,13 +26,18 @@ const load = (f: string) => JSON.parse(readFileSync(`${DATA}/${f}.json`, "utf8")
 const m15: Candle[] = load("xau_m15").map(({ t, o, h, l, c, v }) => ({ t, o, h, l, c, v }));
 const peers: Peers = { xag: load("xag_h1"), eur: load("eur_h1") };
 const markets = new Map<number, { c: Candle[]; m: ReturnType<typeof buildMarket> }>();
+// 5-minute candles (from the 1-minute history, about 4 years) when the data folder has them
+export const hasM5 = existsSync(`${DATA}/xau_m5.json`);
 const market = (tf: number) => {
   if (!markets.has(tf)) {
-    const c = tf === 15 ? m15 : aggregate(m15, tf);
+    const c = tf === 5 ? load("xau_m5").map(({ t, o, h, l, c, v }) => ({ t, o, h, l, c, v: v ?? 0 })) : tf === 15 ? m15 : aggregate(m15, tf);
     markets.set(tf, { c, m: buildMarket(c, tf, peers) });
   }
   return markets.get(tf)!;
 };
+
+// first candle of a timeframe's history (5-minute candles start a year later than the others)
+export const firstCandle = (tf: number) => market(tf).c[0]?.t ?? 0;
 
 export interface Idea {
   name: string;

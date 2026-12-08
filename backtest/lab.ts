@@ -16,7 +16,7 @@
 //   merge:  npx tsx backtest/lab.ts --merge parts --data backtest/data --state lab.json --report lab.md --champion champion.json
 import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from "fs";
 import { join } from "path";
-import { evaluate, Idea } from "./research";
+import { evaluate, firstCandle, hasM5, Idea } from "./research";
 import { AURUM_2H, AURUM_30M, Strategy } from "../src/gold/engine/strategy";
 import { ModuleId, Regime, Session, Trade } from "../src/gold/engine/types";
 
@@ -33,7 +33,7 @@ const NOW = Date.now();
 // What a rule set is
 // ---------------------------------------------------------------------------------------------------
 export interface Spec {
-  tf: 15 | 30 | 60 | 120 | 240;
+  tf: 5 | 15 | 30 | 60 | 120 | 240;
   threshold: number;
   trainDays: number;
   maxTradesDay: number;
@@ -78,7 +78,11 @@ interface LabState {
 }
 
 const MODULES: ModuleId[] = ["sweep", "pullback", "london", "squeeze", "momentum", "reversion", "divergence"];
-const TFS: Spec["tf"][] = [15, 30, 60, 120, 240];
+// 5-minute candles when the workflow built them from the 1-minute history (about 4 years): the owner
+// wants many trades a day, and only a 5-minute strategy that passes the same tests can give that
+const TFS: Spec["tf"][] = hasM5 ? [5, 15, 30, 60, 120, 240] : [15, 30, 60, 120, 240];
+// short candles train on a short window (365 days of 5-minute candles would be very slow)
+const trainDaysFor = (rnd: () => number, tf: number) => (tf === 5 ? pick(rnd, [30, 60]) : tf === 15 ? pick(rnd, [60, 120]) : pick(rnd, CHOICES.trainDays));
 const pick = <T>(rnd: () => number, xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)];
 const CHOICES = {
   threshold: [5, 10, 15, 20, 25, 30, 35, 40, 50, 61, 70],
@@ -117,7 +121,7 @@ function randomSpec(rnd: () => number): Spec {
   return {
     tf,
     threshold: pick(rnd, CHOICES.threshold),
-    trainDays: tf === 15 ? pick(rnd, [60, 120]) : pick(rnd, CHOICES.trainDays),
+    trainDays: trainDaysFor(rnd, tf),
     maxTradesDay: pick(rnd, CHOICES.maxTradesDay),
     rules: {
       base,
@@ -150,6 +154,7 @@ function mutate(rnd: () => number, s: Spec): Spec {
         const i = TFS.indexOf(out.tf) + (rnd() < 0.5 ? -1 : 1);
         out.tf = TFS[Math.max(0, Math.min(TFS.length - 1, i))];
         if (out.tf === 15 && out.trainDays > 120) out.trainDays = 120;
+        if (out.tf === 5 && out.trainDays > 60) out.trainDays = 60;
         break;
       }
       case 1:
@@ -198,7 +203,7 @@ function mutate(rnd: () => number, s: Spec): Spec {
         r.cooldownMin = pick(rnd, CHOICES.cooldownMin);
         break;
       default:
-        out.trainDays = out.tf === 15 ? pick(rnd, [60, 120]) : pick(rnd, CHOICES.trainDays);
+        out.trainDays = trainDaysFor(rnd, out.tf);
     }
   }
   if (out.tf > 60) r.sessionWeight = false;
@@ -242,7 +247,9 @@ function ideaOf(spec: Spec, spread?: number): Idea {
     settings: { trainDays: spec.trainDays, maxTradesDay: spec.maxTradesDay, ...(spread ? { spread } : {}) },
   };
 }
-async function judge(spec: Spec, foundAt: number, dataFrom: number, dataTo: number, withStress: boolean): Promise<Metrics> {
+async function judge(spec: Spec, foundAt: number, dataFrom0: number, dataTo: number, withStress: boolean): Promise<Metrics> {
+  // per-year figures over the years the timeframe really has (5-minute candles start later)
+  const dataFrom = spec.tf === 5 ? Math.max(dataFrom0, firstCandle(5)) : dataFrom0;
   const r = await evaluate(ideaOf(spec));
   const ts = r.trades;
   const train = period(ts.filter((t) => t.openTime < TRAIN_END), dataFrom, TRAIN_END);
