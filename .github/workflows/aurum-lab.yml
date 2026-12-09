@@ -216,7 +216,9 @@ jobs:
           npx -y tsx@4.19.2 --version >/dev/null
           for j in 0 1 2; do
             k=$(( ${{ matrix.job }} * 3 + j ))
-            npx -y tsx@4.19.2 backtest/lab.ts --wf --data backtest/data --state state/lab.json --worker $k --workers 24 --minutes "$MINUTES" --out part-$k.jsonl > log-$k.txt 2>&1 &
+            # the third worker of each machine searches 5-minute strategies only, the two others the rest
+            if [ $j -eq 2 ] && [ -f backtest/data/xau_m5.json ]; then TFS="5"; else TFS="15,30,60,120,240"; fi
+            npx -y tsx@4.19.2 backtest/lab.ts --wf --data backtest/data --state state/lab.json --worker $k --workers 24 --minutes "$MINUTES" --tfs $TFS --out part-$k.jsonl > log-$k.txt 2>&1 &
           done
           wait
           tail -n 5 log-*.txt

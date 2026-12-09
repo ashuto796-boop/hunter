@@ -80,7 +80,12 @@ interface LabState {
 const MODULES: ModuleId[] = ["sweep", "pullback", "london", "squeeze", "momentum", "reversion", "divergence"];
 // 5-minute candles when the workflow built them from the 1-minute history (about 4 years): the owner
 // wants many trades a day, and only a 5-minute strategy that passes the same tests can give that
-const TFS: Spec["tf"][] = hasM5 ? [5, 15, 30, 60, 120, 240] : [15, 30, 60, 120, 240];
+// --tfs 5 or --tfs 15,30,60,120,240: a worker can be given its own candles. A 5-minute test takes
+// about a minute against a few seconds for the others, so the workflow gives 5 minutes its own
+// lane (one worker in three) instead of letting them eat most of every worker's time
+const ALL_TFS: Spec["tf"][] = hasM5 ? [5, 15, 30, 60, 120, 240] : [15, 30, 60, 120, 240];
+const TFS_OPT = (process.argv.includes("--tfs") ? process.argv[process.argv.indexOf("--tfs") + 1] : "").split(",").map(Number).filter((x) => ALL_TFS.includes(x as Spec["tf"])) as Spec["tf"][];
+const TFS: Spec["tf"][] = TFS_OPT.length ? TFS_OPT : ALL_TFS;
 // short candles train on a short window (365 days of 5-minute candles would be very slow)
 const trainDaysFor = (rnd: () => number, tf: number) => (tf === 5 ? pick(rnd, [30, 60]) : tf === 15 ? pick(rnd, [60, 120]) : pick(rnd, CHOICES.trainDays));
 const pick = <T>(rnd: () => number, xs: readonly T[]) => xs[Math.floor(rnd() * xs.length)];
@@ -352,7 +357,7 @@ async function worker() {
     .filter((e) => (e.status === "qualifiée" || e.status === "confirmée") && e.m.live.days >= 5 && e.m.live.sumR > 0 && !byScore.includes(e))
     .sort((a, b) => robust(b) - robust(a))
     .slice(0, 15);
-  const parents = [...holding, ...byScore];
+  const parents = [...holding, ...byScore].filter((e) => TFS.includes(e.spec.tf));
   // a new random walk each round (rounds of the same day used to repeat the same one)
   const rnd = mulberry(Math.floor(NOW / 60000) * 1000 + k);
   let tried = 0;
