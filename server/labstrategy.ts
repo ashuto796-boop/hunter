@@ -15,14 +15,14 @@ import { tfLabel } from "../src/gold/ui/format";
 const LAB_URL =
   "https://raw.githubusercontent.com/ashuto796-boop/hunter/aurum-lab/lab.json";
 
-interface Spec {
+export interface Spec {
   tf: Settings["tf"];
   threshold: number;
   trainDays: number;
   maxTradesDay: number;
   rules: Partial<Strategy>;
 }
-interface Entry {
+export interface Entry {
   id: string;
   spec: Spec;
   status: string;

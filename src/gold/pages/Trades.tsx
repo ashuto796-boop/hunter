@@ -5,6 +5,7 @@ import { MODULE_INFO } from "../engine/modules";
 import { Trade } from "../engine/types";
 import { EquityChart } from "../ui/EquityChart";
 import { LadderState } from "../engine/ladder";
+import { ServerState } from "../engine/serverState";
 import { dateTime, lots, pct, price, rr, side, tone, usd } from "../ui/format";
 
 const REASON: Record<Trade["reason"], string> = {
@@ -116,6 +117,7 @@ export function Trades() {
         </div>
       </div>
       {remote?.ladder && <LadderCard l={remote.ladder} />}
+      {remote?.shadow && <ShadowCard s={remote.shadow} bot={trades} />}
       <section className="card">
         <div className="card-title">Journal de trading</div>
         {trades.length === 0 ? (
@@ -184,6 +186,47 @@ function LadderCard({ l }: { l: LadderState }) {
             ))}
         </div>
       )}
+    </section>
+  );
+}
+
+// The lab's pick on paper beside the bot, counted from the same day, so the two can be compared.
+function ShadowCard({ s, bot }: { s: NonNullable<ServerState["shadow"]>; bot: Trade[] }) {
+  const mine = s.st.trades;
+  const theirs = bot.filter((t) => t.closeTime >= s.since);
+  const sum = (ts: Trade[]) => ts.reduce((a, t) => a + t.pnl, 0);
+  const day = new Date(s.since).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
+  const rows: [string, Trade[]][] = [
+    [`Labo ${s.id}`, mine],
+    ["Bot 5 min", theirs],
+  ];
+  return (
+    <section className="card">
+      <div className="card-title">
+        <span>Comparaison : le labo sur papier</span>
+        <span className="num" style={{ textTransform: "none", letterSpacing: 0 }}>
+          depuis le {day}
+        </span>
+      </div>
+      <div className="list">
+        {rows.map(([name, ts]) => (
+          <div className="row" key={name}>
+            <div className="row-main">
+              <div className="row-title">{name}</div>
+              <div className="row-sub num">
+                {ts.length} trade(s){ts.length ? ` · ${((ts.filter((t) => t.pnl > 0).length / ts.length) * 100).toFixed(0)} % gagnants` : ""}
+              </div>
+            </div>
+            <div className="row-right">
+              <div className={`row-title num ${tone(sum(ts))}`}>{usd(sum(ts), true)}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="note" style={{ marginTop: 10 }}>
+        {s.st.position ? `Le labo est en ${s.st.position.dir === 1 ? "achat" : "vente"} en ce moment. ` : ""}
+        Meilleure stratégie du labo ({s.text}), jouée en parallèle sur un compte fictif avec le même capital de départ. Rien n'est envoyé au courtier et ton bot 5 min n'est pas modifié.
+      </div>
     </section>
   );
 }

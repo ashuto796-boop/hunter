@@ -33,6 +33,7 @@ import { seal, unseal } from "../src/gold/engine/seal";
 import { LiveState } from "../src/gold/engine/live";
 import { SOURCES, Source, SourceId, fetchHistory, fetchNews, fetchPeers, probe } from "../src/gold/data/feed";
 import { ladderStep } from "./ladder";
+import { shadowStep } from "./shadow";
 import { followLab, labChampion, labDataFrom, labRetrainPoint, peekLab } from "./labstrategy";
 
 const DAY = 864e5;
@@ -525,6 +526,8 @@ export async function runOnce(): Promise<ServerState> {
   state.price = closed[last].c;
   alerts.push(...(await brokerStep(state, broker, src.id === "xau" || src.id === "bitget")));
   await ladderStep(state, src, log);
+  // the bot plays its own strategy: the lab's pick runs beside it on paper, for comparison
+  if (!useLab) await shadowStep(state, src, settings, log);
   if (process.env.ANTHROPIC_API_KEY) {
     // six Claude agents give their opinion on each new demo trade, in shadow mode (never blocks it)
     const { agentsStep } = await import("./agents"); // the SDK is only installed when the key is set

@@ -57,6 +57,7 @@ export interface ServerState {
   trainedFor?: string; // lab strategy the brain was trained for
   championSeen?: string; // last lab champion the owner was alerted about
   agents?: AgentsState; // shadow panel of six Claude agents (never blocks a trade)
+  shadow?: { id: string; text: string; since: number; spec: { tf: Settings["tf"]; threshold: number; trainDays: number; maxTradesDay: number; rules: Record<string, unknown> }; st: TraderState; trainedAt: number; lastProcessedT: number }; // the lab's pick on paper beside the bot (server/shadow.ts)
   training: TrainingResult | null;
   decision: Decision | null;
   thoughts: Thought[];
