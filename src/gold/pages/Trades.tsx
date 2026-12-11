@@ -225,6 +225,7 @@ function ShadowCard({ s, bot }: { s: NonNullable<ServerState["shadow"]>; bot: Tr
       </div>
       <div className="note" style={{ marginTop: 10 }}>
         {s.st.position ? `Le labo est en ${s.st.position.dir === 1 ? "achat" : "vente"} en ce moment. ` : ""}
+        {(s.picks?.length ?? 0) > 1 ? `Stratégies du labo suivies : ${s.picks!.map((p) => p.id).join(" → ")}. ` : ""}
         Meilleure stratégie du labo ({s.text}), jouée en parallèle sur un compte fictif ; les deux sont comptés à partir du même jour. Rien n'est envoyé au courtier et ton bot 5 min n'est pas modifié.
       </div>
     </section>

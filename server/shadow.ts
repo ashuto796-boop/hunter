@@ -5,7 +5,7 @@
 import { fetchHistory, fetchPeers, Source } from "../src/gold/data/feed";
 import { buildMarket } from "../src/gold/engine/features";
 import { LEGACY_M15, useStrategy, DEFAULT_STRATEGY } from "../src/gold/engine/strategy";
-import { newTraderState, simulate, warmupIndex } from "../src/gold/engine/trader";
+import { closePosition, newTraderState, simulate, warmupIndex } from "../src/gold/engine/trader";
 import { train } from "../src/gold/engine/training";
 import { ServerState } from "../src/gold/engine/serverState";
 import { Settings } from "../src/gold/engine/types";
@@ -28,16 +28,25 @@ export async function shadowStep(state: ServerState, src: Source, base: Settings
   const pick = lab ? pickStrategy(lab, prev?.id) : null;
   if (!pick && !prev) return;
   if (pick && pick.id !== prev?.id) {
+    // a new pick (the first champion, say): the paper account goes on, so the comparison with the
+    // bot keeps its whole history; an open position is closed at the last price, the brain retrained
+    const st = newTraderState(base.capital);
+    if (prev) {
+      const old = prev.st;
+      if (old.position && state.price) closePosition(old, state.price - old.position.dir * (base.spread / 2), now, "MANUEL");
+      Object.assign(st, { balance: old.balance, peak: old.peak, trades: old.trades, seq: old.seq });
+    }
     state.shadow = {
       id: pick.id,
       text: `bougies ${tfLabel(pick.spec.tf)}, seuil ${pick.spec.threshold}, environ ${Math.round(pick.m.perYear)} trades par an`,
-      since: now,
+      since: prev?.since ?? now,
+      picks: [...(prev?.picks ?? (prev ? [{ id: prev.id, at: prev.since }] : [])), { id: pick.id, at: now }].slice(-20),
       spec: pick.spec,
-      st: newTraderState(base.capital),
+      st,
       trainedAt: 0,
       lastProcessedT: 0,
     };
-    log(`compte fantôme : stratégie du labo ${pick.id} à partir de maintenant`);
+    log(`compte fantôme : stratégie du labo ${pick.id} à partir de maintenant${prev ? ` (au lieu de ${prev.id}, le compte continue)` : ""}`);
   }
   const S = state.shadow!;
   const spec = S.spec;
