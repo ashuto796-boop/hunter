@@ -331,15 +331,26 @@ async function worker() {
   const write = (e: Entry) => appendFileSync(out, JSON.stringify(e) + "\n");
   writeFileSync(out, "");
 
-  // 1. re-judge on today's data the references and every qualified rule set (their live days grow),
-  // once a day: with three rounds a day, the day rounds keep their whole time for the search
-  const known = state.entries.filter((e) => (e.status === "qualifiée" || e.status === "confirmée" || e.origin === "référence") && NOW - (e.checkedAt ?? 0) > 18 * 3_600_000);
+  // 1. re-judge on today's data the references and the qualified rule sets (their live days grow).
+  // A full pass costs about a whole round, so it is spread: the qualified ones 28 days or more into
+  // their new prices (the next champions) are re-judged every round, so one is confirmed in the
+  // first round after its 30th day; the others, at most once per 18 h, oldest first, within 30 % of
+  // the round, so every round keeps most of its time for the search.
+  const H18 = 18 * 3_600_000;
+  const nearDue = (e: Entry) => e.status === "qualifiée" && to - e.foundAt >= 28 * 864e5 && e.m.live.sumR > 0 && NOW - (e.checkedAt ?? 0) > 3_600_000;
+  const due = (e: Entry) => (e.status === "qualifiée" || e.status === "confirmée" || e.origin === "référence") && NOW - (e.checkedAt ?? 0) > H18;
+  const urgent = state.entries.filter(nearDue);
+  const known = state.entries.filter((e) => !nearDue(e) && due(e)).sort((a, b) => (a.checkedAt ?? 0) - (b.checkedAt ?? 0));
   const refs = REFERENCES.filter((r) => !state.entries.some((e) => e.id === idOf(r.spec)));
-  const todo: { spec: Spec; foundAt: number; origin: string }[] = [
-    ...known.map((e) => ({ spec: e.spec, foundAt: e.foundAt, origin: e.origin })),
-    ...refs.map((r) => ({ spec: r.spec, foundAt: r.foundAt, origin: "référence" })),
+  const todo: { spec: Spec; foundAt: number; origin: string; urgent: boolean }[] = [
+    ...urgent.map((e) => ({ spec: e.spec, foundAt: e.foundAt, origin: e.origin, urgent: true })),
+    ...refs.map((r) => ({ spec: r.spec, foundAt: r.foundAt, origin: "référence", urgent: true })),
+    ...known.map((e) => ({ spec: e.spec, foundAt: e.foundAt, origin: e.origin, urgent: false })),
   ].filter((_x, i) => i % W === k);
+  const rejudgeUntil = NOW + 0.3 * (deadline - NOW);
+  console.log(`à revoir : ${urgent.length} proches des 30 jours, ${known.length} autres (ce worker : ${todo.length})`);
   for (const x of todo) {
+    if (!x.urgent && Date.now() > rejudgeUntil) break; // the rest waits for the next round
     const m = await judge(x.spec, x.foundAt, from, to, true);
     write({ id: idOf(x.spec), spec: x.spec, foundAt: x.foundAt, origin: x.origin, m, status: statusOf(m), checkedAt: NOW });
     console.log(`revu ${idOf(x.spec)} : ${statusOf(m)}`);
