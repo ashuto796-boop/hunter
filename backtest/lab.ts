@@ -369,12 +369,25 @@ async function worker() {
     .sort((a, b) => robust(b) - robust(a))
     .slice(0, 15);
   const parents = [...holding, ...byScore].filter((e) => TFS.includes(e.spec.tf));
+  // ...and per candle size, its own best (the board is almost all 2-hour variants, so the lists
+  // above refine one family only): the 4 most robust winning ones and the 4 best by score; a size
+  // with nothing valid yet (5 min) climbs from its least bad seeds kept by the merge
+  const perTf = TFS.map((tf) => {
+    const mine = state.entries.filter((e) => e.spec.tf === tf);
+    const ok = mine.filter((e) => e.status !== "rejetée");
+    const pool = ok.length ? ok : mine;
+    const best = pool.sort((a, b) => b.m.score - a.m.score).slice(0, 4);
+    const hold = mine.filter((e) => (e.status === "qualifiée" || e.status === "confirmée") && e.m.live.days >= 5 && e.m.live.sumR > 0 && !best.includes(e)).sort((a, b) => robust(b) - robust(a)).slice(0, 4);
+    return [...hold, ...best];
+  }).filter((xs) => xs.length);
   // a new random walk each round (rounds of the same day used to repeat the same one)
   const rnd = mulberry(Math.floor(NOW / 60000) * 1000 + k);
   let tried = 0;
   while (Date.now() < deadline) {
-    const refine = parents.length > 0 && rnd() < 0.5;
-    const parent = refine ? parents[Math.floor(Math.pow(rnd(), 2) * parents.length)] : null;
+    const refine = (parents.length > 0 || perTf.length > 0) && rnd() < 0.5;
+    // half the refinements from the best overall, half from one candle size drawn at random
+    const list = !refine ? [] : parents.length && (!perTf.length || rnd() < 0.5) ? parents : perTf[Math.floor(rnd() * perTf.length)];
+    const parent = refine ? list[Math.floor(Math.pow(rnd(), 2) * list.length)] : null;
     const spec = parent ? mutate(rnd, parent.spec) : randomSpec(rnd);
     const id = idOf(spec);
     if (seen.has(id)) continue;
@@ -453,6 +466,15 @@ function merge() {
   all.filter((e) => e.status === "qualifiée" && e.m.live.days >= 7 && e.m.live.sumR >= 0).forEach((e) => keep.add(e.id));
   console.log(`${twins.length} doublons retirés ; ${all.filter((e) => e.status === "qualifiée").length} qualifiées, 800 gardées au plus`);
   all.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score).slice(0, 400).forEach((e) => keep.add(e.id));
+  // every candle size keeps its 40 best, so the search can refine more than one family; a size with
+  // nothing valid keeps its 20 least bad on 2021-2024 as seeds (never shown, judged or followed:
+  // only refined, their children judged from scratch)
+  for (const tf of new Set(all.map((e) => e.spec.tf))) {
+    const mine = all.filter((e) => e.spec.tf === tf && e.origin !== "référence");
+    const ok = mine.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score);
+    ok.slice(0, 40).forEach((e) => keep.add(e.id));
+    if (ok.length < 10) mine.filter((e) => e.status === "rejetée" && e.m.score <= 0).sort((a, b) => b.m.score - a.m.score).slice(0, 20).forEach((e) => keep.add(e.id));
+  }
   state.entries = all.filter((e) => keep.has(e.id)).sort((a, b) => b.m.score - a.m.score);
   state.nights++;
   state.tried += tried;
