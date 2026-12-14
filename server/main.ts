@@ -76,10 +76,16 @@ function loadConfig(): Config {
 // Claude re-reads the press every few hours while gold trades, when new headlines came in
 async function readPressIfDue(media: MediaState, now: number, pressMs: number, market: boolean): Promise<string[]> {
   const last = media.reading?.t ?? 0;
-  if (!process.env.ANTHROPIC_API_KEY || !market || now - last < pressMs) return [];
+  if (!process.env.ANTHROPIC_API_KEY || !market || now - last < pressMs || now < (media.pausedUntil ?? 0)) return [];
   if (media.headlines.length < 5 || !media.headlines.some((h) => h.t > last)) return [];
   const { readPress } = await import("./analyst");
   const res = await readPress(media.headlines, log);
+  if (res && "blocked" in res) {
+    media.pausedUntil = now + 3 * HOUR;
+    log(`lecture de presse : ${res.blocked}, pause de 3 h`);
+    return [];
+  }
+  media.pausedUntil = undefined;
   if (!res) return [];
   const newlyMajor: string[] = [];
   for (const h of media.headlines) {

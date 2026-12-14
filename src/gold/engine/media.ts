@@ -29,6 +29,7 @@ export interface MediaState {
   history: { t: number; score: number; n: number }[]; // mood at each server run, last 10 days
   reading: MediaReading | null; // latest digest written by Claude, when a key is configured
   updatedAt: number;
+  pausedUntil?: number; // Claude's key refused or out of credit: the press waits instead of retrying each run
 }
 
 export const emptyMedia = (): MediaState => ({ headlines: [], history: [], reading: null, updatedAt: 0 });

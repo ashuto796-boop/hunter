@@ -79,7 +79,7 @@ Donne aussi "score" entre -1 et 1 pour l'ensemble de la presse, "summary" : deux
 
 const clamp1 = (x: number) => Math.max(-1, Math.min(1, Number.isFinite(x) ? x : 0));
 
-export async function readPress(headlines: Headline[], log: (...m: unknown[]) => void): Promise<{ reading: MediaReading; impacts: Map<string, { impact: number; major: boolean }> } | null> {
+export async function readPress(headlines: Headline[], log: (...m: unknown[]) => void): Promise<{ reading: MediaReading; impacts: Map<string, { impact: number; major: boolean }> } | { blocked: string } | null> {
   const list = headlines.slice(0, 60);
   const now = Date.now();
   const lines = list.map((h, i) => `${i}. [${h.source}, il y a ${Math.max(1, Math.round((now - h.t) / 3_600_000))} h] ${h.title}`).join("\n");
@@ -114,8 +114,10 @@ export async function readPress(headlines: Headline[], log: (...m: unknown[]) =>
       impacts,
     };
   } catch (e) {
-    if (e instanceof Anthropic.AuthenticationError) log("lecture de presse : la clé ANTHROPIC_API_KEY est refusée");
-    else if (e instanceof Anthropic.RateLimitError) log("lecture de presse : limite de débit, nouvel essai plus tard");
+    // a refused key or an empty credit will not mend in 15 minutes: the caller pauses the press
+    if (e instanceof Anthropic.AuthenticationError) return { blocked: "la clé ANTHROPIC_API_KEY est refusée" };
+    if (e instanceof Anthropic.BadRequestError && /credit balance/i.test(e.message)) return { blocked: "le crédit de la clé Claude est épuisé" };
+    if (e instanceof Anthropic.RateLimitError) log("lecture de presse : limite de débit, nouvel essai plus tard");
     else if (e instanceof Anthropic.APIError) log(`lecture de presse : erreur API ${e.status} ${e.message}`);
     else log("lecture de presse :", (e as Error).message);
     return null;
