@@ -332,12 +332,12 @@ async function worker() {
   writeFileSync(out, "");
 
   // 1. re-judge on today's data the references and the qualified rule sets (their live days grow).
-  // A full pass costs about a whole round, so it is spread: the qualified ones 28 days or more into
-  // their new prices (the next champions) are re-judged every round, so one is confirmed in the
-  // first round after its 30th day; the others, at most once per 18 h, oldest first, within 30 % of
-  // the round, so every round keeps most of its time for the search.
+  // A full pass costs about a whole round, so it is spread: a winning qualified one whose 30 days
+  // are now up but that was last judged before (the next champions) is re-judged at once, so it is
+  // confirmed in the first round after its 30th day; the others, at most once per 18 h, oldest
+  // first, within 30 % of the round, so every round keeps most of its time for the search.
   const H18 = 18 * 3_600_000;
-  const nearDue = (e: Entry) => e.status === "qualifiée" && to - e.foundAt >= 28 * 864e5 && e.m.live.sumR > 0 && NOW - (e.checkedAt ?? 0) > 3_600_000;
+  const nearDue = (e: Entry) => e.status === "qualifiée" && to - e.foundAt >= 30 * 864e5 && e.m.live.days < 30 && e.m.live.sumR > 0 && NOW - (e.checkedAt ?? 0) > 3_600_000;
   const due = (e: Entry) => (e.status === "qualifiée" || e.status === "confirmée" || e.origin === "référence") && NOW - (e.checkedAt ?? 0) > H18;
   const urgent = state.entries.filter(nearDue);
   const known = state.entries.filter((e) => !nearDue(e) && due(e)).sort((a, b) => (a.checkedAt ?? 0) - (b.checkedAt ?? 0));
@@ -348,7 +348,7 @@ async function worker() {
     ...known.map((e) => ({ spec: e.spec, foundAt: e.foundAt, origin: e.origin, urgent: false })),
   ].filter((_x, i) => i % W === k);
   const rejudgeUntil = NOW + 0.3 * (deadline - NOW);
-  console.log(`à revoir : ${urgent.length} proches des 30 jours, ${known.length} autres (ce worker : ${todo.length})`);
+  console.log(`à revoir : ${urgent.length} arrivées à 30 jours, ${known.length} autres (ce worker : ${todo.length})`);
   for (const x of todo) {
     if (!x.urgent && Date.now() > rejudgeUntil) break; // the rest waits for the next round
     const m = await judge(x.spec, x.foundAt, from, to, true);
