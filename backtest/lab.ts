@@ -272,6 +272,8 @@ async function judge(spec: Spec, foundAt: number, dataFrom0: number, dataTo: num
   if (withStress) m.stress = (await evaluate(ideaOf(spec, 0.6))).trades.reduce((s, t) => s + t.r, 0);
   return m;
 }
+// trades often enough on 2021-2024 to qualify (the frequency rule of statusOf)
+const busy = (e: { m: Metrics }) => e.m.train.n >= 30 * (e.m.train.days / 365);
 function statusOf(m: Metrics): Entry["status"] {
   const yearsTrain = Object.entries(m.years).filter(([y]) => Number(y) < 2025);
   const losingTrainYears = yearsTrain.filter(([, v]) => v < 0).length;
@@ -372,11 +374,14 @@ async function worker() {
   // ...and per candle size, its own best (the board is almost all 2-hour variants, so the lists
   // above refine one family only): the 4 most robust winning ones and the 4 best by score; a size
   // with nothing valid yet (5 min) climbs from its least bad seeds kept by the merge
+  // The climb favours rule sets that already trade often enough to qualify (30 a year on 2021-2024):
+  // left alone it drifted to very high thresholds trading a handful of times a year (1 h: 21 trades
+  // in 3 years), which can never qualify
   const perTf = TFS.map((tf) => {
     const mine = state.entries.filter((e) => e.spec.tf === tf);
     const ok = mine.filter((e) => e.status !== "rejetée");
-    const pool = ok.length ? ok : mine;
-    const best = pool.sort((a, b) => b.m.score - a.m.score).slice(0, 4);
+    const pool = (ok.length ? ok : mine).sort((a, b) => Number(busy(b)) - Number(busy(a)) || b.m.score - a.m.score);
+    const best = pool.slice(0, 4);
     const hold = mine.filter((e) => (e.status === "qualifiée" || e.status === "confirmée") && e.m.live.days >= 5 && e.m.live.sumR > 0 && !best.includes(e)).sort((a, b) => robust(b) - robust(a)).slice(0, 4);
     return [...hold, ...best];
   }).filter((xs) => xs.length);
@@ -473,6 +478,7 @@ function merge() {
     const mine = all.filter((e) => e.spec.tf === tf && e.origin !== "référence");
     const ok = mine.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score);
     ok.slice(0, 40).forEach((e) => keep.add(e.id));
+    ok.filter(busy).slice(0, 20).forEach((e) => keep.add(e.id)); // and the best that trade often enough
     if (ok.length < 10) mine.filter((e) => e.status === "rejetée" && e.m.score <= 0).sort((a, b) => b.m.score - a.m.score).slice(0, 20).forEach((e) => keep.add(e.id));
   }
   state.entries = all.filter((e) => keep.has(e.id)).sort((a, b) => b.m.score - a.m.score);
