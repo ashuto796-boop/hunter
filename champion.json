@@ -1,0 +1,68 @@
+{
+ "id": "S1JDE1YW",
+ "spec": {
+  "tf": 120,
+  "threshold": 10,
+  "trainDays": 60,
+  "maxTradesDay": 4,
+  "rules": {
+   "base": {
+    "pullback": 0,
+    "london": 0,
+    "momentum": 0,
+    "reversion": 0.5,
+    "divergence": 0.5
+   },
+   "sweepKillzoneOnly": true,
+   "sweepMinBias": 0,
+   "sweepNeedFvg": false,
+   "minBias": -1,
+   "minBiasShort": 0.3,
+   "blockRegimes": [],
+   "blockSessions": [],
+   "tp1Fraction": 0,
+   "beAfterTp1": false,
+   "trailAtr": 0,
+   "timeStopMin": 4320,
+   "weekendFlat": false,
+   "sessionWeight": false,
+   "cooldownMin": 60
+  }
+ },
+ "metrics": {
+  "train": {
+   "n": 115,
+   "sumR": 35.923199538863486,
+   "pf": 1.5112627040382767,
+   "win": 0.4,
+   "days": 1146
+  },
+  "valid": {
+   "n": 67,
+   "sumR": 34.189958325077434,
+   "pf": 1.936724602042032,
+   "win": 0.4626865671641791,
+   "days": 684.3568740277777
+  },
+  "live": {
+   "n": 3,
+   "sumR": 3.2865020346014786,
+   "pf": 4.276978882809298,
+   "win": 0.6666666666666666,
+   "days": 32.54937597222222
+  },
+  "years": {
+   "2022": 3.974519681096487,
+   "2023": 20.008512144659793,
+   "2024": 11.940167713107208,
+   "2025": 22.27345503129514,
+   "2026": 15.203005328383766
+  },
+  "dd": 10.146807206470882,
+  "perYear": 36.24712730444701,
+  "score": 9.82563308595483,
+  "stress": 68.18134938518058
+ },
+ "describe": "bougies 2 h, score 10, sweep, squeeze, reversion×0.5, divergence×0.5; objectif unique; sortie après 3 j; ventes si tendance ≤ −0.3; balayages en killzone",
+ "at": 1797714625003
+}
