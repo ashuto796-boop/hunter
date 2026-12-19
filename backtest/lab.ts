@@ -508,6 +508,14 @@ function merge() {
     `| ${e.id}${e.origin === "référence" ? ` (${REFERENCES.find((r) => idOf(r.spec) === e.id)?.name ?? "référence"})` : ""} | ${e.status} | ${e.m.perYear.toFixed(0)} | ${fR(e.m.train.sumR)} (pf ${e.m.train.pf.toFixed(2)}) | ${fR(e.m.valid.sumR)} (pf ${e.m.valid.pf.toFixed(2)}) | ${e.m.live.days >= 1 ? `${fR(e.m.live.sumR)} sur ${e.m.live.days.toFixed(0)} j` : "—"} | ${e.m.dd.toFixed(0)}R | ${e.m.stress !== undefined ? fR(e.m.stress) : "—"} | ${describe(e.spec)} |`;
   const head = "| Règle | Statut | Trades/an | 2021-2024 | 2025 → découverte | En direct | Pire repli | Écart ×1,5 | Réglages |\n|---|---|---|---|---|---|---|---|---|";
   const refsRows = state.entries.filter((e) => e.origin === "référence");
+  // the best of each candle size (confirmed first, then the most robust qualified): the 5-minute
+  // lane, the demo bot's own candles, can be followed without digging through the 2-hour variants
+  const tfName = (tf: number) => (tf >= 60 ? `${tf / 60} h` : `${tf} min`);
+  const byTf = [...new Set(state.entries.map((e) => e.spec.tf))]
+    .sort((a, b) => a - b)
+    .map((tf) => state.entries.filter((e) => e.spec.tf === tf && (e.status === "confirmée" || e.status === "qualifiée") && e.origin !== "référence").sort((a, b) => Number(b.status === "confirmée") - Number(a.status === "confirmée") || robust(b) - robust(a))[0])
+    .filter((e): e is Entry => !!e);
+  const tfRows = byTf.map((e) => `| ${tfName(e.spec.tf)} | ${e.id} | ${e.status} | ${e.m.perYear.toFixed(0)} | ${fR(e.m.train.sumR)} | ${fR(e.m.valid.sumR)} | ${e.m.live.days >= 1 ? `${fR(e.m.live.sumR)} sur ${e.m.live.n} trades, ${e.m.live.days.toFixed(0)} j` : "—"} | ${e.status === "confirmée" ? "déjà confirmée" : d(e.foundAt + 30 * DAY)} |`);
   const bands: [string, (e: Entry) => boolean][] = [
     ["moins d'un trade par jour", (e) => e.m.perYear < 260],
     ["1 à 3 trades par jour", (e) => e.m.perYear >= 260 && e.m.perYear < 780],
@@ -549,6 +557,13 @@ function merge() {
       ];
     })(),
     "",
+    "## Meilleure par taille de bougie",
+    "",
+    "La confirmée la plus robuste de chaque taille, sinon la qualifiée la plus robuste (les bougies 5 min sont celles du bot démo).",
+    "",
+    tfRows.length ? "| Bougies | Règle | Statut | Trades/an | 2021-2024 | 2025 → découverte | En direct | Confirmable le |\n|---|---|---|---|---|---|---|---|" : "Aucune qualifiée pour l'instant.",
+    ...tfRows,
+    "",
     "## Références (stratégies déjà connues du bot)",
     "",
     head,
@@ -578,6 +593,7 @@ function merge() {
       .sort((a, b) => Number(b.m.live.n >= 3) - Number(a.m.live.n >= 3) || b.m.live.days - a.m.live.days || b.m.live.sumR - a.m.live.sumR)
       .slice(0, 8)
       .map((e) => ({ id: e.id, days: Math.round(e.m.live.days), n: e.m.live.n, r: Math.round(e.m.live.sumR * 10) / 10, due: e.foundAt + 30 * DAY, perYear: Math.round(e.m.perYear), text: describe(e.spec) })),
+    byTf: byTf.map((e) => ({ tf: e.spec.tf, id: e.id, status: e.status, days: Math.round(e.m.live.days), n: e.m.live.n, r: Math.round(e.m.live.sumR * 10) / 10, due: e.foundAt + 30 * DAY, perYear: Math.round(e.m.perYear) })),
   };
   writeFileSync(opt("race", "race.json"), JSON.stringify(race));
   console.log(md);

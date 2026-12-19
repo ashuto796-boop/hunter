@@ -12,7 +12,10 @@ interface Race {
   holding: number;
   ready: number;
   top: { id: string; days: number; n: number; r: number; due: number; perYear: number; text: string }[];
+  byTf?: { tf: number; id: string; status: string; days: number; n: number; r: number; due: number; perYear: number }[]; // best of each candle size
 }
+
+const tfName = (tf: number) => (tf >= 60 ? `${tf / 60} h` : `${tf} min`);
 
 const day = (t: number) => new Date(t).toLocaleDateString("fr-FR", { day: "numeric", month: "long" });
 
@@ -76,6 +79,31 @@ export function RaceCard() {
           </div>
         ))}
       </div>
+      {race.byTf && race.byTf.length > 0 && (
+        <>
+          <div className="card-title" style={{ marginTop: 14 }}>
+            <span>Meilleure par taille de bougie</span>
+          </div>
+          <div className="list">
+            {race.byTf.map((e) => (
+              <div className="row" key={e.tf} style={{ flexDirection: "column", alignItems: "stretch", gap: 2 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span className="row-title">
+                    {tfName(e.tf)}
+                    {e.tf === 5 ? " (ton bot)" : ""} · {e.id}
+                  </span>
+                  <span className="chip" style={{ fontSize: 10, padding: "1px 7px" }}>
+                    {e.status}
+                  </span>
+                </div>
+                <div className="row-sub num">
+                  {e.days >= 1 ? `${e.r >= 0 ? "+" : ""}${e.r.toFixed(1)}R en direct, ${e.n} trade(s), ${e.days} j` : "pas encore de direct"} · {e.status === "confirmée" ? "confirmée" : `confirmable le ${day(e.due)}`} · ~{e.perYear} trades/an
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
       <p className="note" style={{ marginTop: 10 }}>
         Mis à jour par le labo le {day(race.updatedAt)} à {new Date(race.updatedAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })}.
       </p>
