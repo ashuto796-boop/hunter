@@ -46,7 +46,7 @@ export function RaceCard() {
         </p>
       ) : (
         <p style={{ fontSize: 14, marginBottom: 10 }}>
-          Une stratégie devient championne après 30 jours, 3 trades et un gain sur des prix qui n'existaient pas quand le labo l'a trouvée.
+          Une stratégie devient championne après 30 jours, 3 trades et au moins +1R de gain sur des prix qui n'existaient pas quand le labo l'a trouvée.
         </p>
       )}
       <div className="grid3" style={{ marginBottom: 10 }}>
@@ -59,7 +59,7 @@ export function RaceCard() {
           <div className="stat-val num">{race.holding}</div>
         </div>
         <div className="stat">
-          <div className="stat-label">3 trades gagnants</div>
+          <div className="stat-label">3 trades et +1R</div>
           <div className="stat-val num">{race.ready}</div>
         </div>
       </div>

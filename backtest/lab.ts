@@ -289,7 +289,8 @@ function statusOf(m: Metrics): Entry["status"] {
   // on prices that did not exist when it was found: failing there takes it off the board (the
   // demo bot then leaves it), and confirming needs a few real trades, not just 30 quiet days
   if (m.live.sumR <= -6 || (m.live.days >= 30 && m.live.n >= 3 && m.live.sumR <= -3)) return "rejetée";
-  const confirmed = m.live.days >= 30 && m.live.n >= 3 && m.live.sumR > 0 && (m.stress ?? -1) > 0;
+  // a net gain of at least 1R (one full stop) on new prices: +0.02R over 3 trades is a coin toss
+  const confirmed = m.live.days >= 30 && m.live.n >= 3 && m.live.sumR >= 1 && (m.stress ?? -1) > 0;
   return confirmed ? "confirmée" : "qualifiée";
 }
 
@@ -528,7 +529,7 @@ function merge() {
     "",
     `Cette nuit : ${tried} nouvelles règles essayées. Depuis le début : ${state.tried}. Qualifiées aujourd'hui : ${qualified.length}. Confirmées : ${confirmed.length}.`,
     "",
-    "Méthode : classement sur 2021-2024 seulement ; champion = la confirmée la plus robuste (le moins bon de ses deux périodes, moins un quart de son pire repli par an), qui garde son titre tant qu'elle reste confirmée sauf si une autre fait 10 % mieux ; qualifiée si 2025 → jour de découverte gagne aussi (facteur de profit ≥ 1,1, pire repli ≤ 25R) ; confirmée après au moins 30 jours et 3 trades gagnants sur des prix qui n'existaient pas quand elle a été trouvée, et un écart de prix 50 % plus large encore gagnant ; retirée si elle perd 3R sur ces 30 jours, ou 6R à tout moment.",
+    "Méthode : classement sur 2021-2024 seulement ; champion = la confirmée la plus robuste (le moins bon de ses deux périodes, moins un quart de son pire repli par an), qui garde son titre tant qu'elle reste confirmée sauf si une autre fait 10 % mieux ; qualifiée si 2025 → jour de découverte gagne aussi (facteur de profit ≥ 1,1, pire repli ≤ 25R) ; confirmée après au moins 30 jours et 3 trades sur des prix qui n'existaient pas quand elle a été trouvée, avec au moins +1R de gain net, et un écart de prix 50 % plus large encore gagnant ; retirée si elle perd 3R sur ces 30 jours, ou 6R à tout moment.",
     "",
     "## Champion",
     "",
@@ -536,7 +537,7 @@ function merge() {
     "",
     "## En route vers la confirmation",
     "",
-    "Les stratégies qualifiées qui ont le plus de jours sur des prix nouveaux et y gagnent : la première à atteindre 30 jours, 3 trades et un gain devient candidate au titre de champion.",
+    "Les stratégies qualifiées qui ont le plus de jours sur des prix nouveaux et y gagnent : la première à atteindre 30 jours, 3 trades et +1R de gain net devient candidate au titre de champion.",
     "",
     ...(() => {
       const road = state.entries
@@ -549,7 +550,7 @@ function merge() {
       return [
         `${state.entries.filter((e) => e.status === "qualifiée" && e.m.live.days >= 10 && e.m.live.sumR > 0).length} stratégies ont au moins 10 jours de prix nouveaux et y gagnent.`,
         "",
-        `${state.entries.filter((e) => e.status === "qualifiée" && e.m.live.n >= 3 && e.m.live.sumR > 0).length} ont déjà leurs 3 trades gagnants sur les prix nouveaux : il ne leur manque que les jours.`,
+        `${state.entries.filter((e) => e.status === "qualifiée" && e.m.live.n >= 3 && e.m.live.sumR >= 1).length} ont déjà leurs 3 trades et +1R sur les prix nouveaux : il ne leur manque que les jours.`,
         "",
         "| Règle | Jours en direct | Trades en direct | Résultat en direct | Confirmable le | Réglages |",
         "|---|---|---|---|---|---|",
@@ -588,7 +589,7 @@ function merge() {
     tried: state.tried,
     qualified: qualified.length,
     holding: winning.filter((e) => e.m.live.days >= 10).length,
-    ready: winning.filter((e) => e.m.live.n >= 3).length,
+    ready: winning.filter((e) => e.m.live.n >= 3 && e.m.live.sumR >= 1).length,
     top: winning
       .sort((a, b) => Number(b.m.live.n >= 3) - Number(a.m.live.n >= 3) || b.m.live.days - a.m.live.days || b.m.live.sumR - a.m.live.sumR)
       .slice(0, 8)
