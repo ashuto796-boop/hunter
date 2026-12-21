@@ -272,6 +272,15 @@ async function judge(spec: Spec, foundAt: number, dataFrom0: number, dataTo: num
   if (withStress) m.stress = (await evaluate(ideaOf(spec, 0.6))).trades.reduce((s, t) => s + t.r, 0);
   return m;
 }
+// One family: rule sets of the same candle size with the very same record on new prices (the 146
+// confirmed of 21/12 were 65 families, the 907 qualified ones with live trades 86) or, before any
+// live trade, on 2021-2024. Near-twins add no evidence and, as parents, refine the same idea.
+const family = (e: { spec: Spec; m: Metrics }) =>
+  e.m.live.n > 0 ? `${e.spec.tf}|L|${e.m.live.n}|${e.m.live.sumR.toFixed(2)}` : `${e.spec.tf}|T|${e.m.train.n}|${e.m.train.sumR.toFixed(1)}`;
+const onePerFamily = <T extends { spec: Spec; m: Metrics }>(xs: T[]) => {
+  const seenF = new Set<string>();
+  return xs.filter((e) => !seenF.has(family(e)) && !!seenF.add(family(e)));
+};
 // trades often enough on 2021-2024 to qualify (the frequency rule of statusOf)
 const busy = (e: { m: Metrics }) => e.m.train.n >= 30 * (e.m.train.days / 365);
 function statusOf(m: Metrics): Entry["status"] {
@@ -366,11 +375,13 @@ async function worker() {
   // from). Their children start their own 30 days from zero, so confirmation stays honest.
   const perYr = (r: number, days: number) => r / Math.max(0.25, days / 365);
   const robust = (e: Entry) => Math.min(perYr(e.m.train.sumR, e.m.train.days), perYr(e.m.valid.sumR + e.m.live.sumR, e.m.valid.days + e.m.live.days)) - (0.25 * e.m.dd) / Math.max(1, (e.m.train.days + e.m.valid.days + e.m.live.days) / 365);
-  const byScore = state.entries.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score).slice(0, 15);
-  const holding = state.entries
-    .filter((e) => (e.status === "qualifiée" || e.status === "confirmée") && e.m.live.days >= 5 && e.m.live.sumR > 0 && !byScore.includes(e))
-    .sort((a, b) => robust(b) - robust(a))
-    .slice(0, 15);
+  // one parent per family, so the 15 + 15 refine 30 different ideas, not one idea's near-twins
+  const byScore = onePerFamily(state.entries.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score)).slice(0, 15);
+  const holding = onePerFamily(
+    state.entries
+      .filter((e) => (e.status === "qualifiée" || e.status === "confirmée") && e.m.live.days >= 5 && e.m.live.sumR > 0 && !byScore.includes(e))
+      .sort((a, b) => robust(b) - robust(a)),
+  ).slice(0, 15);
   const parents = [...holding, ...byScore].filter((e) => TFS.includes(e.spec.tf));
   // ...and per candle size, its own best (the board is almost all 2-hour variants, so the lists
   // above refine one family only): the 4 most robust winning ones and the 4 best by score; a size
@@ -382,8 +393,8 @@ async function worker() {
     const mine = state.entries.filter((e) => e.spec.tf === tf);
     const ok = mine.filter((e) => e.status !== "rejetée");
     const pool = (ok.length ? ok : mine).sort((a, b) => Number(busy(b)) - Number(busy(a)) || b.m.score - a.m.score);
-    const best = pool.slice(0, 4);
-    const hold = mine.filter((e) => (e.status === "qualifiée" || e.status === "confirmée") && e.m.live.days >= 5 && e.m.live.sumR > 0 && !best.includes(e)).sort((a, b) => robust(b) - robust(a)).slice(0, 4);
+    const best = onePerFamily(pool).slice(0, 4);
+    const hold = onePerFamily(mine.filter((e) => (e.status === "qualifiée" || e.status === "confirmée") && e.m.live.days >= 5 && e.m.live.sumR > 0 && !best.includes(e)).sort((a, b) => robust(b) - robust(a))).slice(0, 4);
     return [...hold, ...best];
   }).filter((xs) => xs.length);
   // a new random walk each round (rounds of the same day used to repeat the same one)
@@ -527,7 +538,7 @@ function merge() {
     "",
     `Mis à jour le ${new Date(state.updatedAt).toISOString().slice(0, 16).replace("T", " ")} UTC. Données : or du ${d(from)} au ${d(to)} (bougies de 15 min, écart réel et financement compris).`,
     "",
-    `Cette nuit : ${tried} nouvelles règles essayées. Depuis le début : ${state.tried}. Qualifiées aujourd'hui : ${qualified.length}. Confirmées : ${confirmed.length}.`,
+    `Cette nuit : ${tried} nouvelles règles essayées. Depuis le début : ${state.tried}. Qualifiées aujourd'hui : ${qualified.length}. Confirmées : ${confirmed.length}, soit ${new Set(confirmed.map(family)).size} familles distinctes (des variantes au résultat identique en direct ne comptent qu'une fois).`,
     "",
     "Méthode : classement sur 2021-2024 seulement ; champion = la confirmée la plus robuste (le moins bon de ses deux périodes, moins un quart de son pire repli par an), qui garde son titre tant qu'elle reste confirmée sauf si une autre fait 10 % mieux ; qualifiée si 2025 → jour de découverte gagne aussi (facteur de profit ≥ 1,1, pire repli ≤ 25R) ; confirmée après au moins 30 jours et 3 trades sur des prix qui n'existaient pas quand elle a été trouvée, avec au moins +1R de gain net, et un écart de prix 50 % plus large encore gagnant ; retirée si elle perd 3R sur ces 30 jours, ou 6R à tout moment.",
     "",
@@ -588,6 +599,8 @@ function merge() {
     champion: champ ? { id: champ.id, text: describe(champ.spec) } : null,
     tried: state.tried,
     qualified: qualified.length,
+    confirmed: confirmed.length,
+    families: new Set(confirmed.map(family)).size,
     holding: winning.filter((e) => e.m.live.days >= 10).length,
     ready: winning.filter((e) => e.m.live.n >= 3 && e.m.live.sumR >= 1).length,
     top: winning

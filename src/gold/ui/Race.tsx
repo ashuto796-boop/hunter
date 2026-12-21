@@ -9,6 +9,8 @@ interface Race {
   champion: { id: string; text: string } | null;
   tried: number;
   qualified: number;
+  confirmed?: number;
+  families?: number; // confirmed ones with distinct records on new prices (near-twins count once)
   holding: number;
   ready: number;
   top: { id: string; days: number; n: number; r: number; due: number; perYear: number; text: string }[];
@@ -49,6 +51,11 @@ export function RaceCard() {
           Une stratégie devient championne après 30 jours, 3 trades et au moins +1R de gain sur des prix qui n'existaient pas quand le labo l'a trouvée.
         </p>
       )}
+      {race.confirmed ? (
+        <p className="note" style={{ marginBottom: 10 }}>
+          {race.confirmed} stratégies confirmées, issues de {race.families ?? race.confirmed} familles distinctes : des variantes au résultat identique en direct ne comptent qu'une fois.
+        </p>
+      ) : null}
       <div className="grid3" style={{ marginBottom: 10 }}>
         <div className="stat">
           <div className="stat-label">Essayées</div>
