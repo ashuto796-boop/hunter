@@ -13,8 +13,8 @@ interface Race {
   families?: number; // confirmed ones with distinct records on new prices (near-twins count once)
   holding: number;
   ready: number;
-  top: { id: string; days: number; n: number; r: number; due: number; perYear: number; text: string }[];
-  byTf?: { tf: number; id: string; status: string; days: number; n: number; r: number; due: number; perYear: number }[]; // best of each candle size
+  top: { id: string; days: number; n: number; r: number; due: number; left?: string; perYear: number; text: string }[];
+  byTf?: { tf: number; id: string; status: string; days: number; n: number; r: number; due: number; left?: string; perYear: number }[]; // best of each candle size
 }
 
 const tfName = (tf: number) => (tf >= 60 ? `${tf / 60} h` : `${tf} min`);
@@ -81,7 +81,7 @@ export function RaceCard() {
               </span>
             </div>
             <div className="row-sub num">
-              {e.days} / 30 jours · {e.n} / 3 trades · confirmable le {day(e.due)} · ~{e.perYear} trades/an
+              {e.days} / 30 jours · {e.n} / 3 trades · {e.left ?? `confirmable le ${day(e.due)}`} · ~{e.perYear} trades/an
             </div>
           </div>
         ))}
@@ -104,7 +104,7 @@ export function RaceCard() {
                   </span>
                 </div>
                 <div className="row-sub num">
-                  {e.days >= 1 ? `${e.r >= 0 ? "+" : ""}${e.r.toFixed(1)}R en direct, ${e.n} trade(s), ${e.days} j` : "pas encore de direct"} · {e.status === "confirmée" ? "confirmée" : `confirmable le ${day(e.due)}`} · ~{e.perYear} trades/an
+                  {e.days >= 1 ? `${e.r >= 0 ? "+" : ""}${e.r.toFixed(1)}R en direct, ${e.n} trade(s), ${e.days} j` : "pas encore de direct"} · {e.status === "confirmée" ? "confirmée" : e.left ?? `confirmable le ${day(e.due)}`} · ~{e.perYear} trades/an
                 </div>
               </div>
             ))}

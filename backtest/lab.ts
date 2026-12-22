@@ -527,7 +527,16 @@ function merge() {
     .sort((a, b) => a - b)
     .map((tf) => state.entries.filter((e) => e.spec.tf === tf && (e.status === "confirmée" || e.status === "qualifiée") && e.origin !== "référence").sort((a, b) => Number(b.status === "confirmée") - Number(a.status === "confirmée") || robust(b) - robust(a))[0])
     .filter((e): e is Entry => !!e);
-  const tfRows = byTf.map((e) => `| ${tfName(e.spec.tf)} | ${e.id} | ${e.status} | ${e.m.perYear.toFixed(0)} | ${fR(e.m.train.sumR)} | ${fR(e.m.valid.sumR)} | ${e.m.live.days >= 1 ? `${fR(e.m.live.sumR)} sur ${e.m.live.n} trades, ${e.m.live.days.toFixed(0)} j` : "—"} | ${e.status === "confirmée" ? "déjà confirmée" : d(e.foundAt + 30 * DAY)} |`);
+  // what a qualified rule still lacks to be confirmed (days, trades, net R, the wider-spread test), and
+  // how far it is from it overall: 0 = nothing left but the next judgement
+  const lacks = (e: Entry) => {
+    const days = Math.ceil(30 - e.m.live.days), n = 3 - e.m.live.n, r = 1 - e.m.live.sumR;
+    const parts = [days > 0 ? `${days} j` : "", n > 0 ? `${n} trade${n > 1 ? "s" : ""}` : "", r > 0 ? `+${(Math.ceil(r * 10) / 10).toFixed(1)}R` : ""].filter(Boolean);
+    if (parts.length) return `il manque ${parts.join(", ")}`;
+    return (e.m.stress ?? -1) > 0 ? "plus rien : confirmée au prochain passage" : "il manque de tenir avec l'écart ×1,5";
+  };
+  const gap = (e: Entry) => Math.max(0, 30 - e.m.live.days) / 30 + Math.max(0, 3 - e.m.live.n) / 3 + Math.max(0, 1 - e.m.live.sumR);
+  const tfRows = byTf.map((e) => `| ${tfName(e.spec.tf)} | ${e.id} | ${e.status} | ${e.m.perYear.toFixed(0)} | ${fR(e.m.train.sumR)} | ${fR(e.m.valid.sumR)} | ${e.m.live.days >= 1 ? `${fR(e.m.live.sumR)} sur ${e.m.live.n} trades, ${e.m.live.days.toFixed(0)} j` : "—"} | ${e.status === "confirmée" ? "déjà confirmée" : lacks(e)} |`);
   const bands: [string, (e: Entry) => boolean][] = [
     ["moins d'un trade par jour", (e) => e.m.perYear < 260],
     ["1 à 3 trades par jour", (e) => e.m.perYear >= 260 && e.m.perYear < 780],
@@ -548,24 +557,23 @@ function merge() {
     "",
     "## En route vers la confirmation",
     "",
-    "Les stratégies qualifiées qui ont le plus de jours sur des prix nouveaux et y gagnent : la première à atteindre 30 jours, 3 trades et +1R de gain net devient candidate au titre de champion.",
+    "Les stratégies qualifiées les plus proches d'être confirmées (ce qui leur manque en jours, trades et gain net sur des prix nouveaux) : la première à réunir 30 jours, 3 trades et +1R devient candidate au titre de champion.",
     "",
     ...(() => {
       const road = state.entries
         .filter((e) => e.status === "qualifiée" && e.origin !== "référence" && e.m.live.sumR > 0)
-        // first those that already have their 3 trades on new prices (only the days are missing), then by days
-        .sort((a, b) => Number(b.m.live.n >= 3) - Number(a.m.live.n >= 3) || b.m.live.days - a.m.live.days || b.m.live.sumR - a.m.live.sumR)
+        // closest to confirmation first: days, trades and net R still missing
+        .sort((a, b) => gap(a) - gap(b) || b.m.live.sumR - a.m.live.sumR)
         .slice(0, 10);
-      const due = (e: Entry) => new Date(e.foundAt + 30 * DAY).toISOString().slice(0, 10).split("-").reverse().join("/");
       if (!road.length) return ["Aucune pour l'instant."];
       return [
         `${state.entries.filter((e) => e.status === "qualifiée" && e.m.live.days >= 10 && e.m.live.sumR > 0).length} stratégies ont au moins 10 jours de prix nouveaux et y gagnent.`,
         "",
         `${state.entries.filter((e) => e.status === "qualifiée" && e.m.live.n >= 3 && e.m.live.sumR >= 1).length} ont déjà leurs 3 trades et +1R sur les prix nouveaux : il ne leur manque que les jours.`,
         "",
-        "| Règle | Jours en direct | Trades en direct | Résultat en direct | Confirmable le | Réglages |",
+        "| Règle | Jours en direct | Trades en direct | Résultat en direct | Avant confirmation | Réglages |",
         "|---|---|---|---|---|---|",
-        ...road.map((e) => `| ${e.id} | ${e.m.live.days.toFixed(0)} / 30 | ${e.m.live.n} / 3 | ${fR(e.m.live.sumR)} | ${due(e)} | ${describe(e.spec)} |`),
+        ...road.map((e) => `| ${e.id} | ${e.m.live.days.toFixed(0)} / 30 | ${e.m.live.n} / 3 | ${fR(e.m.live.sumR)} | ${lacks(e)} | ${describe(e.spec)} |`),
       ];
     })(),
     "",
@@ -573,7 +581,7 @@ function merge() {
     "",
     "La confirmée la plus robuste de chaque taille, sinon la qualifiée la plus robuste (les bougies 5 min sont celles du bot démo).",
     "",
-    tfRows.length ? "| Bougies | Règle | Statut | Trades/an | 2021-2024 | 2025 → découverte | En direct | Confirmable le |\n|---|---|---|---|---|---|---|---|" : "Aucune qualifiée pour l'instant.",
+    tfRows.length ? "| Bougies | Règle | Statut | Trades/an | 2021-2024 | 2025 → découverte | En direct | Avant confirmation |\n|---|---|---|---|---|---|---|---|" : "Aucune qualifiée pour l'instant.",
     ...tfRows,
     "",
     "## Références (stratégies déjà connues du bot)",
@@ -604,10 +612,10 @@ function merge() {
     holding: winning.filter((e) => e.m.live.days >= 10).length,
     ready: winning.filter((e) => e.m.live.n >= 3 && e.m.live.sumR >= 1).length,
     top: winning
-      .sort((a, b) => Number(b.m.live.n >= 3) - Number(a.m.live.n >= 3) || b.m.live.days - a.m.live.days || b.m.live.sumR - a.m.live.sumR)
+      .sort((a, b) => gap(a) - gap(b) || b.m.live.sumR - a.m.live.sumR)
       .slice(0, 8)
-      .map((e) => ({ id: e.id, days: Math.round(e.m.live.days), n: e.m.live.n, r: Math.round(e.m.live.sumR * 10) / 10, due: e.foundAt + 30 * DAY, perYear: Math.round(e.m.perYear), text: describe(e.spec) })),
-    byTf: byTf.map((e) => ({ tf: e.spec.tf, id: e.id, status: e.status, days: Math.round(e.m.live.days), n: e.m.live.n, r: Math.round(e.m.live.sumR * 10) / 10, due: e.foundAt + 30 * DAY, perYear: Math.round(e.m.perYear) })),
+      .map((e) => ({ id: e.id, days: Math.round(e.m.live.days), n: e.m.live.n, r: Math.round(e.m.live.sumR * 10) / 10, due: e.foundAt + 30 * DAY, left: lacks(e), perYear: Math.round(e.m.perYear), text: describe(e.spec) })),
+    byTf: byTf.map((e) => ({ tf: e.spec.tf, id: e.id, status: e.status, days: Math.round(e.m.live.days), n: e.m.live.n, r: Math.round(e.m.live.sumR * 10) / 10, due: e.foundAt + 30 * DAY, left: e.status === "confirmée" ? "" : lacks(e), perYear: Math.round(e.m.perYear) })),
   };
   writeFileSync(opt("race", "race.json"), JSON.stringify(race));
   console.log(md);
