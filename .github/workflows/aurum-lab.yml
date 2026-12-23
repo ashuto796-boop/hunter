@@ -154,7 +154,7 @@ jobs:
           npx -y tsx@4.19.2 --version >/dev/null
           for j in 0 1 2; do
             k=$(( ${{ matrix.job }} * 3 + j ))
-            npx -y tsx@4.19.2 backtest/scalplab.ts --wf --data backtest/data --m1 m1/xau_m1.json --state state/scalp.json --worker $k --workers 6 --minutes 30 --cap 3000 --out s-$k.jsonl > slog-$k.txt 2>&1 &
+            npx -y tsx@4.19.2 backtest/scalplab.ts --wf --data backtest/data --m1 m1/xau_m1.json --state state/scalp.json --worker $k --workers 6 --minutes 30 --cap 100000 --out s-$k.jsonl > slog-$k.txt 2>&1 &
           done
           wait
           tail -n 3 slog-*.txt

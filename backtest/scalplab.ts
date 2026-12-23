@@ -546,7 +546,9 @@ async function worker() {
   // 2. search: half random, half refinements of the best
   const seen = new Set(state.entries.map((e) => e.id));
   const parents = state.entries.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score).slice(0, 40);
-  const rnd = mulberry(Math.floor(NOW / DAY) * 7919 + k);
+  // seeded by the minute, not the day: the lab runs several times a day and a daily seed replayed the
+  // same random rules (and the same refinements of unchanged parents) in every round after the first
+  const rnd = mulberry(Math.floor(NOW / 60000) * 1000 + k);
   let tried = 0;
   while (Date.now() < deadline && tried < cap) {
     const parent = parents.length && rnd() < 0.5 ? parents[Math.floor(Math.pow(rnd(), 2) * parents.length)] : null;
@@ -580,7 +582,13 @@ function merge() {
     }
   }
   const all = [...byId.values()];
-  const keep = new Set(all.filter((e) => e.status === "qualifiée" || e.status === "confirmée").map((e) => e.id));
+  // confirmed ones stay; qualified ones are kept up to 600 (the best on prices they were not ranked on),
+  // plus every one already a week into its new prices without losing (dropping it restarts its days)
+  const yearlyQ = (e: Entry) => (e.m.valid.sumR + e.m.live.sumR) / Math.max(0.25, (e.m.valid.days + e.m.live.days) / 365);
+  const keep = new Set(all.filter((e) => e.status === "confirmée").map((e) => e.id));
+  const qual = all.filter((e) => e.status === "qualifiée");
+  qual.sort((a, b) => yearlyQ(b) - yearlyQ(a)).slice(0, 600).forEach((e) => keep.add(e.id));
+  qual.filter((e) => e.m.live.days >= 7 && e.m.live.sumR >= 0).forEach((e) => keep.add(e.id));
   all.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score).slice(0, 300).forEach((e) => keep.add(e.id));
   state.entries = all.filter((e) => keep.has(e.id)).sort((a, b) => b.m.score - a.m.score);
   state.nights++;
