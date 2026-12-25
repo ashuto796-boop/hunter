@@ -476,13 +476,26 @@ function merge() {
   const all = [...byId.values()];
   const perYr = (r: number, days: number) => r / Math.max(0.25, days / 365);
   const robust = (e: Entry) => Math.min(perYr(e.m.train.sumR, e.m.train.days), perYr(e.m.valid.sumR + e.m.live.sumR, e.m.valid.days + e.m.live.days)) - (0.25 * e.m.dd) / Math.max(1, (e.m.train.days + e.m.valid.days + e.m.live.days) / 365);
-  const keep = new Set(all.filter((e) => e.status === "confirmée" || e.origin === "référence").map((e) => e.id));
-  all.filter((e) => e.status === "qualifiée").sort((a, b) => robust(b) - robust(a)).slice(0, 800).forEach((e) => keep.add(e.id));
-  // ...and every qualified one already a week into its new prices without losing: the closest to
-  // being confirmed, whatever its rank (dropping them would restart their 30 days from zero)
-  all.filter((e) => e.status === "qualifiée" && e.m.live.days >= 7 && e.m.live.sumR >= 0).forEach((e) => keep.add(e.id));
+  // a family (same candle size, same live trades) keeps a few of its members, the most robust: on
+  // 24/12, 165 of the 317 confirmed shared the same 3 live trades and 641 qualified the same single
+  // losing one, filling the board and the re-judging time with copies of one idea
+  const capFamily = (xs: Entry[], k: number) => {
+    const count = new Map<string, number>();
+    return xs.filter((e) => {
+      const f = family(e), c = count.get(f) ?? 0;
+      count.set(f, c + 1);
+      return c < k;
+    });
+  };
+  const byRobust = (xs: Entry[]) => [...xs].sort((a, b) => robust(b) - robust(a));
+  const keep = new Set(all.filter((e) => e.origin === "référence" || e.id === state.champion).map((e) => e.id));
+  capFamily(byRobust(all.filter((e) => e.status === "confirmée")), 10).forEach((e) => keep.add(e.id));
+  capFamily(byRobust(all.filter((e) => e.status === "qualifiée")), 5).slice(0, 800).forEach((e) => keep.add(e.id));
+  // ...and qualified ones already a week into their new prices without losing: the closest to being
+  // confirmed, whatever their rank (dropping them would restart their 30 days from zero)
+  capFamily(byRobust(all.filter((e) => e.status === "qualifiée" && e.m.live.days >= 7 && e.m.live.sumR >= 0)), 10).forEach((e) => keep.add(e.id));
   console.log(`${twins.length} doublons retirés ; ${all.filter((e) => e.status === "qualifiée").length} qualifiées, 800 gardées au plus`);
-  all.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score).slice(0, 400).forEach((e) => keep.add(e.id));
+  capFamily(all.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score), 5).slice(0, 400).forEach((e) => keep.add(e.id));
   // every candle size keeps its 40 best, so the search can refine more than one family; a size with
   // nothing valid keeps its 20 least bad on 2021-2024 as seeds (never shown, judged or followed:
   // only refined, their children judged from scratch)
