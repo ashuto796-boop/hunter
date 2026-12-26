@@ -1,0 +1,70 @@
+{
+ "id": "S148SIZE",
+ "spec": {
+  "tf": 120,
+  "threshold": 10,
+  "trainDays": 60,
+  "maxTradesDay": 2,
+  "rules": {
+   "base": {
+    "pullback": 0,
+    "london": 0,
+    "momentum": 0,
+    "reversion": 0.5,
+    "divergence": 0.5
+   },
+   "sweepKillzoneOnly": true,
+   "sweepMinBias": 0,
+   "sweepNeedFvg": false,
+   "minBias": -1,
+   "minBiasShort": 0.5,
+   "blockRegimes": [],
+   "blockSessions": [
+    "ASIE"
+   ],
+   "tp1Fraction": 0,
+   "beAfterTp1": false,
+   "trailAtr": 0,
+   "timeStopMin": 4320,
+   "weekendFlat": false,
+   "sessionWeight": false,
+   "cooldownMin": 60
+  }
+ },
+ "metrics": {
+  "train": {
+   "n": 104,
+   "sumR": 40.781341992552704,
+   "pf": 1.6687031624723043,
+   "win": 0.4230769230769231,
+   "days": 1146
+  },
+  "valid": {
+   "n": 57,
+   "sumR": 29.83687517332977,
+   "pf": 1.9803467526973852,
+   "win": 0.47368421052631576,
+   "days": 686.1654682523148
+  },
+  "live": {
+   "n": 3,
+   "sumR": 3.2791040902095823,
+   "pf": 4.269106683643571,
+   "win": 0.6666666666666666,
+   "days": 36.60536508101852
+  },
+  "years": {
+   "2022": 8.065246640043675,
+   "2023": 18.732541416506873,
+   "2024": 13.983553936002151,
+   "2025": 21.897140749088887,
+   "2026": 11.218838514450455
+  },
+  "dd": 9.129499768162784,
+  "perYear": 32.03174992475,
+  "score": 11.534952983937197,
+  "stress": 68.83102141078005
+ },
+ "describe": "bougies 2 h, score 10, sweep, squeeze, reversion×0.5, divergence×0.5; objectif unique; sortie après 3 j; ventes si tendance ≤ −0.5; pas d'Asie; balayages en killzone",
+ "at": 1798308522100
+}
