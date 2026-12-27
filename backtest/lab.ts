@@ -14,7 +14,7 @@
 //
 //   worker: npx tsx backtest/lab.ts --wf --data backtest/data --state lab.json --worker 0 --workers 8 --minutes 40 --out part-0.jsonl
 //   merge:  npx tsx backtest/lab.ts --merge parts --data backtest/data --state lab.json --report lab.md --champion champion.json
-import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from "fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "fs";
 import { join } from "path";
 import { evaluate, firstCandle, hasM5, Idea } from "./research";
 import { AURUM_2H, AURUM_30M, Strategy } from "../src/gold/engine/strategy";
@@ -64,6 +64,7 @@ interface Entry {
   m: Metrics;
   status: "rejetée" | "candidate" | "qualifiée" | "confirmée";
   checkedAt: number;
+  checkedOn?: string; // the data its last judgement used (see dataKey)
 }
 interface LabState {
   version: 1;
@@ -308,6 +309,11 @@ function statusOf(m: Metrics): Entry["status"] {
 // ---------------------------------------------------------------------------------------------------
 const emptyState = (): LabState => ({ version: 1, updatedAt: 0, nights: 0, tried: 0, dataFrom: 0, dataTo: 0, entries: [], champion: null, history: [] });
 const loadState = (f: string): LabState => (existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as LabState) : emptyState());
+// what a judgement depends on besides the rule: the price files (name and size; a new candle changes
+// the size). While it is unchanged (weekends, holidays) a new judgement would give the same result.
+// Bump the leading number when judge() or statusOf() change, so everything is judged again.
+const dataKey = (dir: string) =>
+  "1|" + readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => `${f}:${statSync(join(dir, f)).size}`).join(",");
 function dataRange(dir: string) {
   const c = JSON.parse(readFileSync(join(dir, "xau_m15.json"), "utf8")) as { t: number }[];
   return { from: c[0].t, to: c[c.length - 1].t };
@@ -340,6 +346,7 @@ async function worker() {
   const W = Number(opt("workers", "1"));
   const deadline = NOW + Number(opt("minutes", "30")) * 60000;
   const { from, to } = dataRange(opt("data", "backtest/data"));
+  const key = dataKey(opt("data", "backtest/data"));
   const write = (e: Entry) => appendFileSync(out, JSON.stringify(e) + "\n");
   writeFileSync(out, "");
 
@@ -349,8 +356,10 @@ async function worker() {
   // confirmed in the first round after its 30th day; the others, at most once per 18 h, oldest
   // first, within 30 % of the round, so every round keeps most of its time for the search.
   const H18 = 18 * 3_600_000;
-  const nearDue = (e: Entry) => e.status === "qualifiée" && to - e.foundAt >= 30 * 864e5 && e.m.live.days < 30 && e.m.live.sumR > 0 && NOW - (e.checkedAt ?? 0) > 3_600_000;
-  const due = (e: Entry) => (e.status === "qualifiée" || e.status === "confirmée" || e.origin === "référence") && NOW - (e.checkedAt ?? 0) > H18;
+  // nothing is judged again on the very data it was last judged on (the market is shut at weekends)
+  const fresh = (e: Entry) => e.checkedOn === key;
+  const nearDue = (e: Entry) => !fresh(e) && e.status === "qualifiée" && to - e.foundAt >= 30 * 864e5 && e.m.live.days < 30 && e.m.live.sumR > 0 && NOW - (e.checkedAt ?? 0) > 3_600_000;
+  const due = (e: Entry) => !fresh(e) && (e.status === "qualifiée" || e.status === "confirmée" || e.origin === "référence") && NOW - (e.checkedAt ?? 0) > H18;
   const urgent = state.entries.filter(nearDue);
   const known = state.entries.filter((e) => !nearDue(e) && due(e)).sort((a, b) => (a.checkedAt ?? 0) - (b.checkedAt ?? 0));
   const refs = REFERENCES.filter((r) => !state.entries.some((e) => e.id === idOf(r.spec)));
@@ -364,7 +373,7 @@ async function worker() {
   for (const x of todo) {
     if (!x.urgent && Date.now() > rejudgeUntil) break; // the rest waits for the next round
     const m = await judge(x.spec, x.foundAt, from, to, true);
-    write({ id: idOf(x.spec), spec: x.spec, foundAt: x.foundAt, origin: x.origin, m, status: statusOf(m), checkedAt: NOW });
+    write({ id: idOf(x.spec), spec: x.spec, foundAt: x.foundAt, origin: x.origin, m, status: statusOf(m), checkedAt: NOW, checkedOn: key });
     console.log(`revu ${idOf(x.spec)} : ${statusOf(m)}`);
   }
 
@@ -416,7 +425,7 @@ async function worker() {
       m.stress = (await evaluate(ideaOf(spec, 0.6))).trades.reduce((s, t) => s + t.r, 0);
       status = statusOf(m);
     }
-    write({ id, spec, foundAt: NOW, origin: parent ? `affinage de ${parent.id}` : "hasard", m, status, checkedAt: NOW });
+    write({ id, spec, foundAt: NOW, origin: parent ? `affinage de ${parent.id}` : "hasard", m, status, checkedAt: NOW, checkedOn: key });
     tried++;
     console.log(`${id} M${spec.tf} s${spec.threshold} · ${status} · apprentissage ${m.train.sumR.toFixed(1)}R pf ${m.train.pf.toFixed(2)} · validation ${m.valid.sumR.toFixed(1)}R · ${((Date.now() - t0) / 1000).toFixed(0)} s`);
   }
@@ -448,7 +457,7 @@ function merge() {
   if (restore && existsSync(restore)) {
     let back = 0;
     for (const e of (JSON.parse(readFileSync(restore, "utf8")) as LabState).entries)
-      if ((e.status === "qualifiée" || e.status === "confirmée") && !byId.has(e.id)) byId.set(e.id, { ...e, checkedAt: 0 }), back++;
+      if ((e.status === "qualifiée" || e.status === "confirmée") && !byId.has(e.id)) byId.set(e.id, { ...e, checkedAt: 0, checkedOn: undefined }), back++;
     console.log(`${back} stratégies qualifiées récupérées de ${restore}`);
   }
   for (const f of readdirSync(dir, { recursive: true }) as string[]) {

@@ -12,7 +12,7 @@
 //
 //   worker: npx tsx backtest/scalplab.ts --wf --data <M15 dir> --m1 xau_m1.json --state scalp.json --worker 0 --workers 6 --minutes 30 --out s-0.jsonl
 //   merge:  npx tsx backtest/scalplab.ts --merge parts --m1 xau_m1.json --state scalp.json --report scalp.md
-import { appendFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from "fs";
+import { appendFileSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "fs";
 import { join } from "path";
 import { elderSignal } from "../src/gold/engine/scalprule";
 
@@ -404,6 +404,7 @@ interface Entry {
   m: Metrics;
   status: "rejetée" | "candidate" | "qualifiée" | "confirmée";
   checkedAt: number;
+  checkedOn?: string; // the prices its last judgement used: not judged again while they are unchanged
 }
 interface ScalpState {
   version: 1;
@@ -540,10 +541,15 @@ async function worker() {
   const cap = Number(opt("cap", "3000"));
   writeFileSync(out, "");
   const write = (e: Entry) => appendFileSync(out, JSON.stringify(e) + "\n");
-  // 1. re-judge the qualified rules on today's data (their live days grow)
-  state.entries.filter((e) => e.status === "qualifiée" || e.status === "confirmée").filter((_e, i) => i % W === k).forEach((e) => {
+  // 1. re-judge the qualified rules on today's data (their live days grow), except on the very prices
+  // they were last judged on (the market is shut at weekends): same prices, same result. The key is
+  // the minute prices' span and count and, for the 2-hour AI, the M15 files' sizes; bump its leading
+  // number when judge() or statusOf() change
+  const dir = args.includes("--data") ? opt("data", "backtest/data") : "";
+  const key = `1|${T[0]}|${T[N - 1]}|${N}|` + (dir ? readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => `${f}:${statSync(join(dir, f)).size}`).join(",") : "");
+  state.entries.filter((e) => (e.status === "qualifiée" || e.status === "confirmée") && e.checkedOn !== key).filter((_e, i) => i % W === k).forEach((e) => {
     const m = judge(e.rule, e.foundAt, true);
-    write({ ...e, m, status: statusOf(m), checkedAt: NOW });
+    write({ ...e, m, status: statusOf(m), checkedAt: NOW, checkedOn: key });
   });
   // 2. search: half random, half refinements of the best
   const seen = new Set(state.entries.map((e) => e.id));
@@ -560,7 +566,7 @@ async function worker() {
     seen.add(id);
     let m = judge(rule, NOW, false);
     if (statusOf(m) === "qualifiée") m = judge(rule, NOW, true);
-    write({ id, rule, foundAt: NOW, origin: parent ? `affinage de ${parent.id}` : "hasard", m, status: statusOf(m), checkedAt: NOW });
+    write({ id, rule, foundAt: NOW, origin: parent ? `affinage de ${parent.id}` : "hasard", m, status: statusOf(m), checkedAt: NOW, checkedOn: key });
     tried++;
   }
   console.log(`scalping : ${tried} règles essayées (IA 2 h ${aiReady ? "chargée" : "absente"})`);
