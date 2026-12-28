@@ -159,9 +159,22 @@ function dailyRecap(s: ServerState): [string, string] | null {
   const L = s.ladder;
   const lt = L ? L.closed.filter((c) => tradingDay(c.end) === day) : [];
   const ladder = L
-    ? `\nÉchelle 1 min (démo) : ${lt.length} série(s), ${lt.filter((c) => c.pnl > 0).length} gagnante(s), ${money(lt.reduce((a, c) => a + c.pnl, 0))}. Solde ${L.balance.toFixed(2)} $.`
+    ? `\nScalp du labo${L.ruleId ? ` (${L.ruleId})` : ""} : ${lt.length} trade(s), ${lt.filter((c) => c.pnl > 0).length} gagnant(s), ${money(lt.reduce((a, c) => a + c.pnl, 0))}. Solde ${L.balance.toFixed(2)} $.`
     : "";
-  return ["AURUM — bilan du jour", body + ladder];
+  // the lab's pick on paper beside the bot (server/shadow.ts), and the running comparison of the two
+  // since the same day, the one figure that says whether the bot should follow the lab
+  const sh = s.shadow;
+  let shadow = "";
+  if (sh) {
+    const st = sh.st.trades.filter((t) => tradingDay(t.closeTime) === day);
+    const labSince = sh.st.trades.reduce((a, t) => a + t.pnl, 0);
+    const botSince = s.st.trades.filter((t) => t.closeTime >= sh.since).reduce((a, t) => a + t.pnl, 0);
+    const since = new Date(sh.since).toISOString().slice(5, 10).split("-").reverse().join("/");
+    shadow =
+      `\nLabo sur papier (${sh.id}) : ${st.length} trade(s), ${money(st.reduce((a, t) => a + t.pnl, 0))}. Solde ${sh.st.balance.toFixed(2)} $.` +
+      `\nDepuis le ${since} : labo ${money(labSince)}, bot 5 min ${money(botSince)}.`;
+  }
+  return ["AURUM — bilan du jour", body + ladder + shadow];
 }
 
 // Push alert to the phone even when the app is closed

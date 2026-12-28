@@ -39,7 +39,7 @@ export async function writeNote(day: string, facts: unknown, log: (...m: unknown
       messages: [{ role: "user", content: `Données de la séance du ${day} :\n${JSON.stringify(facts)}` }],
     });
     if (res.stop_reason === "refusal") {
-      log(`carnet non écrit : demande déclinée (${res.stop_details?.category ?? "sans catégorie"})`);
+      log(`carnet non écrit : demande déclinée (${(res.stop_details as { category?: string } | null | undefined)?.category ?? "sans catégorie"})`);
       return null;
     }
     const text = res.content
@@ -95,7 +95,7 @@ export async function readPress(headlines: Headline[], log: (...m: unknown[]) =>
       messages: [{ role: "user", content: `Titres :\n${lines}` }],
     });
     if (res.stop_reason === "refusal") {
-      log(`lecture de presse déclinée (${res.stop_details?.category ?? "sans catégorie"})`);
+      log(`lecture de presse déclinée (${(res.stop_details as { category?: string } | null | undefined)?.category ?? "sans catégorie"})`);
       return null;
     }
     const out = res.parsed_output;

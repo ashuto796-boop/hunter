@@ -96,7 +96,7 @@ async function ask<T>(client: Anthropic, system: string, data: unknown, schema: 
       messages: [{ role: "user", content: `Données :\n${JSON.stringify(data)}` }],
     });
     if (res.stop_reason === "refusal") {
-      log(`agents : avis décliné (${res.stop_details?.category ?? "sans catégorie"})`);
+      log(`agents : avis décliné (${(res.stop_details as { category?: string } | null | undefined)?.category ?? "sans catégorie"})`);
       return null;
     }
     return (res.parsed_output as T | null) ?? null;
