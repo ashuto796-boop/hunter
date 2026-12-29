@@ -17,7 +17,7 @@
 import { appendFileSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "fs";
 import { join } from "path";
 import { evaluate, firstCandle, hasM5, Idea } from "./research";
-import { AURUM_2H, AURUM_30M, Strategy } from "../src/gold/engine/strategy";
+import { AURUM_2H, AURUM_30M, AURUM_5M, Strategy } from "../src/gold/engine/strategy";
 import { ModuleId, Regime, Session, Trade } from "../src/gold/engine/types";
 
 const args = process.argv.slice(2);
@@ -330,6 +330,13 @@ const REFERENCES: { name: string; spec: Spec; foundAt: number }[] = [
     foundAt: Date.UTC(2026, 10, 12),
     spec: { tf: 30, threshold: 20, trainDays: 60, maxTradesDay: 10, rules: strip(AURUM_30M) },
   },
+  // the demo bot's own rules (server/config.json: 5-minute candles, 30 days of training, no daily
+  // cap), judged like every other rule set now that the lab has 5-minute candles (from Nov. 2022)
+  {
+    name: "AURUM 5 min (bot démo)",
+    foundAt: Date.UTC(2026, 10, 12),
+    spec: { tf: 5, threshold: 5, trainDays: 30, maxTradesDay: 0, rules: strip(AURUM_5M) },
+  },
 ];
 function strip(s: Strategy): Partial<Strategy> {
   const { fit: _fit, fixedThreshold: _t, realMoney: _r, financingPctYear: _f, ...rest } = s;
@@ -357,12 +364,13 @@ async function worker() {
   // first, within 30 % of the round, so every round keeps most of its time for the search.
   const H18 = 18 * 3_600_000;
   // nothing is judged again on the very data it was last judged on (the market is shut at weekends)
-  const fresh = (e: Entry) => e.checkedOn === key;
+  // (and a 5-minute rule set waits for a machine that has the 5-minute candles)
+  const fresh = (e: Entry) => e.checkedOn === key || (e.spec.tf === 5 && !hasM5);
   const nearDue = (e: Entry) => !fresh(e) && e.status === "qualifiée" && to - e.foundAt >= 30 * 864e5 && e.m.live.days < 30 && e.m.live.sumR > 0 && NOW - (e.checkedAt ?? 0) > 3_600_000;
   const due = (e: Entry) => !fresh(e) && (e.status === "qualifiée" || e.status === "confirmée" || e.origin === "référence") && NOW - (e.checkedAt ?? 0) > H18;
   const urgent = state.entries.filter(nearDue);
   const known = state.entries.filter((e) => !nearDue(e) && due(e)).sort((a, b) => (a.checkedAt ?? 0) - (b.checkedAt ?? 0));
-  const refs = REFERENCES.filter((r) => !state.entries.some((e) => e.id === idOf(r.spec)));
+  const refs = REFERENCES.filter((r) => (r.spec.tf !== 5 || hasM5) && !state.entries.some((e) => e.id === idOf(r.spec)));
   const todo: { spec: Spec; foundAt: number; origin: string; urgent: boolean }[] = [
     ...urgent.map((e) => ({ spec: e.spec, foundAt: e.foundAt, origin: e.origin, urgent: true })),
     ...refs.map((r) => ({ spec: r.spec, foundAt: r.foundAt, origin: "référence", urgent: true })),
