@@ -104,6 +104,15 @@ const CHOICES = {
   cooldownMin: [15, 60, 120],
 };
 
+// The owner's choice (30/12): the demo bot scalps on 5-minute candles, with at least 50 trades a day
+// (a trading day: 5 of 7 calendar days). A 5-minute rule set qualifies only at that pace, so the
+// search draws 5-minute rule sets that can trade that often: no or a high daily cap, short holds
+// (one position at a time: 50 a day leaves under half an hour each) and short pauses
+const SCALP5_PER_DAY = 50;
+const minTrades = (tf: number, days: number) => (tf === 5 ? SCALP5_PER_DAY * days * (5 / 7) : 30 * (days / 365));
+const SCALP5 = { threshold: [0, 1, 2, 3, 5, 8, 10], maxTradesDay: [0, 0, 60, 100], timeStopMin: [10, 15, 20, 30], cooldownMin: [0, 5, 15] };
+const choice = <K extends keyof typeof SCALP5>(tf: number, k: K) => (tf === 5 ? SCALP5[k] : CHOICES[k]);
+
 function mulberry(seed: number) {
   return () => {
     seed |= 0;
@@ -126,9 +135,9 @@ function randomSpec(rnd: () => number): Spec {
   const blockSessions = (["ASIE"] as Session[]).filter(() => rnd() < 0.3);
   return {
     tf,
-    threshold: pick(rnd, CHOICES.threshold),
+    threshold: pick(rnd, choice(tf, "threshold")),
     trainDays: trainDaysFor(rnd, tf),
-    maxTradesDay: pick(rnd, CHOICES.maxTradesDay),
+    maxTradesDay: pick(rnd, choice(tf, "maxTradesDay")),
     rules: {
       base,
       sweepKillzoneOnly: rnd() < 0.3,
@@ -141,10 +150,10 @@ function randomSpec(rnd: () => number): Spec {
       tp1Fraction: pick(rnd, CHOICES.tp1Fraction),
       beAfterTp1: rnd() < 0.5,
       trailAtr: pick(rnd, CHOICES.trailAtr),
-      timeStopMin: pick(rnd, CHOICES.timeStopMin),
+      timeStopMin: pick(rnd, choice(tf, "timeStopMin")),
       weekendFlat: rnd() < 0.6,
       sessionWeight: tf <= 60 ? rnd() < 0.6 : false,
-      cooldownMin: pick(rnd, CHOICES.cooldownMin),
+      cooldownMin: pick(rnd, choice(tf, "cooldownMin")),
     },
   };
 }
@@ -165,8 +174,9 @@ function mutate(rnd: () => number, s: Spec): Spec {
       }
       case 1:
       case 2: {
-        const i = CHOICES.threshold.indexOf(out.threshold) + (rnd() < 0.5 ? -1 : 1);
-        out.threshold = CHOICES.threshold[Math.max(0, Math.min(CHOICES.threshold.length - 1, i))];
+        const ts = choice(out.tf, "threshold");
+        const i = Math.max(0, ts.indexOf(out.threshold)) + (rnd() < 0.5 ? -1 : 1);
+        out.threshold = ts[Math.max(0, Math.min(ts.length - 1, i))];
         break;
       }
       case 3: {
@@ -191,7 +201,7 @@ function mutate(rnd: () => number, s: Spec): Spec {
         r.trailAtr = pick(rnd, CHOICES.trailAtr);
         break;
       case 8:
-        r.timeStopMin = pick(rnd, CHOICES.timeStopMin);
+        r.timeStopMin = pick(rnd, choice(out.tf, "timeStopMin"));
         r.weekendFlat = r.timeStopMin <= 1440 ? rnd() < 0.8 : rnd() < 0.3;
         break;
       case 9:
@@ -205,8 +215,8 @@ function mutate(rnd: () => number, s: Spec): Spec {
         r.blockSessions = rnd() < 0.5 ? [] : ["ASIE"];
         break;
       case 12:
-        out.maxTradesDay = pick(rnd, CHOICES.maxTradesDay);
-        r.cooldownMin = pick(rnd, CHOICES.cooldownMin);
+        out.maxTradesDay = pick(rnd, choice(out.tf, "maxTradesDay"));
+        r.cooldownMin = pick(rnd, choice(out.tf, "cooldownMin"));
         break;
       default:
         out.trainDays = trainDaysFor(rnd, out.tf);
@@ -283,14 +293,14 @@ const onePerFamily = <T extends { spec: Spec; m: Metrics }>(xs: T[]) => {
   return xs.filter((e) => !seenF.has(family(e)) && !!seenF.add(family(e)));
 };
 // trades often enough on 2021-2024 to qualify (the frequency rule of statusOf)
-const busy = (e: { m: Metrics }) => e.m.train.n >= 30 * (e.m.train.days / 365);
-function statusOf(m: Metrics): Entry["status"] {
+const busy = (e: { spec: Spec; m: Metrics }) => e.m.train.n >= minTrades(e.spec.tf, e.m.train.days);
+function statusOf(m: Metrics, tf: number): Entry["status"] {
   const yearsTrain = Object.entries(m.years).filter(([y]) => Number(y) < 2025);
   const losingTrainYears = yearsTrain.filter(([, v]) => v < 0).length;
   const qualified =
     m.score > 0 &&
     m.train.pf >= 1.1 &&
-    m.train.n >= 30 * (m.train.days / 365) &&
+    m.train.n >= minTrades(tf, m.train.days) &&
     losingTrainYears <= 1 &&
     m.valid.sumR > 0 &&
     m.valid.pf >= 1.1 &&
@@ -313,7 +323,7 @@ const loadState = (f: string): LabState => (existsSync(f) ? (JSON.parse(readFile
 // the size). While it is unchanged (weekends, holidays) a new judgement would give the same result.
 // Bump the leading number when judge() or statusOf() change, so everything is judged again.
 const dataKey = (dir: string) =>
-  "1|" + readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => `${f}:${statSync(join(dir, f)).size}`).join(",");
+  "2|" + readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => `${f}:${statSync(join(dir, f)).size}`).join(",");
 function dataRange(dir: string) {
   const c = JSON.parse(readFileSync(join(dir, "xau_m15.json"), "utf8")) as { t: number }[];
   return { from: c[0].t, to: c[c.length - 1].t };
@@ -381,8 +391,8 @@ async function worker() {
   for (const x of todo) {
     if (!x.urgent && Date.now() > rejudgeUntil) break; // the rest waits for the next round
     const m = await judge(x.spec, x.foundAt, from, to, true);
-    write({ id: idOf(x.spec), spec: x.spec, foundAt: x.foundAt, origin: x.origin, m, status: statusOf(m), checkedAt: NOW, checkedOn: key });
-    console.log(`revu ${idOf(x.spec)} : ${statusOf(m)}`);
+    write({ id: idOf(x.spec), spec: x.spec, foundAt: x.foundAt, origin: x.origin, m, status: statusOf(m, x.spec.tf), checkedAt: NOW, checkedOn: key });
+    console.log(`revu ${idOf(x.spec)} : ${statusOf(m, x.spec.tf)}`);
   }
 
   // 2. search: half random, half refinements of the best rule sets so far
@@ -428,10 +438,10 @@ async function worker() {
     seen.add(id);
     const t0 = Date.now();
     const m = await judge(spec, NOW, from, to, false);
-    let status = statusOf(m);
+    let status = statusOf(m, spec.tf);
     if (status === "qualifiée") {
       m.stress = (await evaluate(ideaOf(spec, 0.6))).trades.reduce((s, t) => s + t.r, 0);
-      status = statusOf(m);
+      status = statusOf(m, spec.tf);
     }
     write({ id, spec, foundAt: NOW, origin: parent ? `affinage de ${parent.id}` : "hasard", m, status, checkedAt: NOW, checkedOn: key });
     tried++;
@@ -450,7 +460,7 @@ function describe(s: Spec) {
     .map((id) => `${id}${r.base?.[id] !== undefined && r.base[id] !== 1 ? `×${r.base[id]}` : ""}`)
     .join(", ");
   const exits = (r.tp1Fraction ?? 0) > 0 ? `${Math.round((r.tp1Fraction ?? 0) * 100)} % à 1R${r.beAfterTp1 ? " puis stop à l'entrée" : ""}${r.trailAtr ? `, suivi ${r.trailAtr} ATR` : ""}` : `objectif unique${r.trailAtr ? `, suivi ${r.trailAtr} ATR` : ""}`;
-  return `bougies ${s.tf >= 60 ? `${s.tf / 60} h` : `${s.tf} min`}, score ${s.threshold}, ${team}; ${exits}; sortie après ${r.timeStopMin! >= 1440 ? `${r.timeStopMin! / 1440} j` : `${r.timeStopMin! / 60} h`}${r.minBiasShort !== undefined && r.minBiasShort >= 0 ? `; ventes si tendance ≤ −${r.minBiasShort}` : ""}${r.blockSessions?.length ? "; pas d'Asie" : ""}${r.blockRegimes?.length ? `; évite ${r.blockRegimes.join("/")}` : ""}${r.sweepKillzoneOnly ? "; balayages en killzone" : ""}`;
+  return `bougies ${s.tf >= 60 ? `${s.tf / 60} h` : `${s.tf} min`}, score ${s.threshold}, ${team}; ${exits}; sortie après ${r.timeStopMin! >= 1440 ? `${r.timeStopMin! / 1440} j` : r.timeStopMin! >= 60 ? `${r.timeStopMin! / 60} h` : `${r.timeStopMin} min`}${r.minBiasShort !== undefined && r.minBiasShort >= 0 ? `; ventes si tendance ≤ −${r.minBiasShort}` : ""}${r.blockSessions?.length ? "; pas d'Asie" : ""}${r.blockRegimes?.length ? `; évite ${r.blockRegimes.join("/")}` : ""}${r.sweepKillzoneOnly ? "; balayages en killzone" : ""}`;
 }
 function merge() {
   const stateFile = opt("state", "lab.json");
@@ -579,7 +589,7 @@ function merge() {
     "",
     `Cette nuit : ${tried} nouvelles règles essayées. Depuis le début : ${state.tried}. Qualifiées aujourd'hui : ${qualified.length}. Confirmées : ${confirmed.length}, soit ${new Set(confirmed.map(family)).size} familles distinctes (des variantes au résultat identique en direct ne comptent qu'une fois).`,
     "",
-    "Méthode : classement sur 2021-2024 seulement ; champion = la confirmée la plus robuste (le moins bon de ses deux périodes, moins un quart de son pire repli par an), qui garde son titre tant qu'elle reste confirmée sauf si une autre fait 10 % mieux ; qualifiée si 2025 → jour de découverte gagne aussi (facteur de profit ≥ 1,1, pire repli ≤ 25R) ; confirmée après au moins 30 jours et 3 trades sur des prix qui n'existaient pas quand elle a été trouvée, avec au moins +1R de gain net, et un écart de prix 50 % plus large encore gagnant ; retirée si elle perd 3R sur ces 30 jours, ou 6R à tout moment.",
+    "Méthode : classement sur 2021-2024 seulement (au moins 30 trades par an ; en bougies 5 min, celles du bot démo, au moins 50 trades par jour) ; champion = la confirmée la plus robuste (le moins bon de ses deux périodes, moins un quart de son pire repli par an), qui garde son titre tant qu'elle reste confirmée sauf si une autre fait 10 % mieux ; qualifiée si 2025 → jour de découverte gagne aussi (facteur de profit ≥ 1,1, pire repli ≤ 25R) ; confirmée après au moins 30 jours et 3 trades sur des prix qui n'existaient pas quand elle a été trouvée, avec au moins +1R de gain net, et un écart de prix 50 % plus large encore gagnant ; retirée si elle perd 3R sur ces 30 jours, ou 6R à tout moment.",
     "",
     "## Champion",
     "",
