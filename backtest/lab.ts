@@ -645,6 +645,20 @@ function merge() {
       .sort((a, b) => gap(a) - gap(b) || b.m.live.sumR - a.m.live.sumR)
       .slice(0, 8)
       .map((e) => ({ id: e.id, days: Math.round(e.m.live.days), n: e.m.live.n, r: Math.round(e.m.live.sumR * 10) / 10, due: e.foundAt + 30 * DAY, left: lacks(e), perYear: Math.round(e.m.perYear), text: describe(e.spec) })),
+    // the bot's own rule sets judged like everything else (the 5-minute one is the demo bot's)
+    refs: refsRows.map((e) => ({
+      id: e.id,
+      name: REFERENCES.find((r) => idOf(r.spec) === e.id)?.name ?? "référence",
+      tf: e.spec.tf,
+      status: e.status,
+      perYear: Math.round(e.m.perYear),
+      train: Math.round(e.m.train.sumR * 10) / 10,
+      trainPf: Math.round(e.m.train.pf * 100) / 100,
+      valid: Math.round(e.m.valid.sumR * 10) / 10,
+      live: Math.round(e.m.live.sumR * 10) / 10,
+      liveN: e.m.live.n,
+      days: Math.round(e.m.live.days),
+    })),
     byTf: byTf.map((e) => ({ tf: e.spec.tf, id: e.id, status: e.status, days: Math.round(e.m.live.days), n: e.m.live.n, r: Math.round(e.m.live.sumR * 10) / 10, due: e.foundAt + 30 * DAY, left: e.status === "confirmée" ? "" : lacks(e), perYear: Math.round(e.m.perYear) })),
   };
   writeFileSync(opt("race", "race.json"), JSON.stringify(race));

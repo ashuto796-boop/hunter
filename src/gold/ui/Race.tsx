@@ -15,7 +15,10 @@ interface Race {
   ready: number;
   top: { id: string; days: number; n: number; r: number; due: number; left?: string; perYear: number; text: string }[];
   byTf?: { tf: number; id: string; status: string; days: number; n: number; r: number; due: number; left?: string; perYear: number }[]; // best of each candle size
+  refs?: { id: string; name: string; tf: number; status: string; perYear: number; train: number; trainPf: number; valid: number; live: number; liveN: number; days: number }[]; // the bot's own rule sets
 }
+
+const fR = (x: number) => `${x >= 0 ? "+" : ""}${x.toFixed(1)}R`;
 
 const tfName = (tf: number) => (tf >= 60 ? `${tf / 60} h` : `${tf} min`);
 
@@ -97,7 +100,7 @@ export function RaceCard() {
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
                   <span className="row-title">
                     {tfName(e.tf)}
-                    {e.tf === 5 ? " (ton bot)" : ""} · {e.id}
+                    {e.tf === 5 ? " (la taille de ton bot)" : ""} · {e.id}
                   </span>
                   <span className="chip" style={{ fontSize: 10, padding: "1px 7px" }}>
                     {e.status}
@@ -109,6 +112,31 @@ export function RaceCard() {
               </div>
             ))}
           </div>
+        </>
+      )}
+      {race.refs && race.refs.length > 0 && (
+        <>
+          <div className="card-title" style={{ marginTop: 14 }}>
+            <span>Les stratégies du bot, jugées par le labo</span>
+          </div>
+          <div className="list">
+            {race.refs.map((e) => (
+              <div className="row" key={e.id} style={{ flexDirection: "column", alignItems: "stretch", gap: 2 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                  <span className="row-title">{e.name}</span>
+                  <span className={`chip ${e.status === "rejetée" ? "down" : e.status === "confirmée" ? "up" : ""}`} style={{ fontSize: 10, padding: "1px 7px" }}>
+                    {e.status}
+                  </span>
+                </div>
+                <div className="row-sub num">
+                  2021-2024 : {fR(e.train)} (pf {e.trainPf.toFixed(2)}) · 2025 : {fR(e.valid)} · direct : {fR(e.live)} sur {e.liveN} trade(s), {e.days} j · ~{e.perYear} trades/an
+                </div>
+              </div>
+            ))}
+          </div>
+          <p className="note" style={{ marginTop: 6 }}>
+            Mêmes prix, mêmes coûts (écart réel, financement) et même méthode que pour les règles du labo : c'est la mesure qui permet de comparer la stratégie du bot démo avec le champion.
+          </p>
         </>
       )}
       <p className="note" style={{ marginTop: 10 }}>
