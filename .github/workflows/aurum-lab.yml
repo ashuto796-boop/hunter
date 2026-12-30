@@ -225,8 +225,10 @@ jobs:
           PIDS=""
           for j in 0 1 2 3; do
             k=$(( ${{ matrix.job }} * 4 + j ))
-            # the third worker of each machine searches 5-minute strategies only, the three others the rest
-            if [ $j -eq 2 ] && [ -f backtest/data/xau_m5.json ]; then TFS="5"; else TFS="15,30,60,120,240"; fi
+            # the owner's choice (30/12): the demo bot scalps on 5-minute candles, so every worker searches
+            # 5-minute strategies only (the other sizes only when a machine lacks the 5-minute candles);
+            # rules already on the board keep being judged whatever their size
+            if [ -f backtest/data/xau_m5.json ]; then TFS="5"; else TFS="15,30,60,120,240"; fi
             $TIME npx -y tsx@4.19.2 backtest/lab.ts --wf --data backtest/data --state state/lab.json --worker $k --workers 32 --minutes "$MINUTES" --tfs $TFS --out part-$k.jsonl > log-$k.txt 2>&1 &
             PIDS="$PIDS $!"
           done
