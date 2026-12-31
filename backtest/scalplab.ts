@@ -579,8 +579,11 @@ async function worker() {
   // 2. search: half random, half refinements of the best
   const seen = new Set(state.entries.map((e) => e.id));
   // on 5-minute candles, those already trading 50 times a day are refined first
+  // (and, while none of those makes money yet, the least bad of them, kept by the merge as seeds:
+  // only refined, never followed)
   const fast = (e: Entry) => Number(BAR > 1 && e.m.perDay >= SCALP_PER_DAY);
-  const parents = state.entries.filter((e) => e.status !== "rejetée").sort((a, b) => fast(b) - fast(a) || b.m.score - a.m.score).slice(0, 40);
+  const seeds = state.entries.filter((e) => fast(e) && e.status === "rejetée").sort((a, b) => b.m.score - a.m.score).slice(0, 20);
+  const parents = [...state.entries.filter((e) => e.status !== "rejetée").sort((a, b) => fast(b) - fast(a) || b.m.score - a.m.score).slice(0, 40 - seeds.length), ...seeds];
   // seeded by the minute, not the day: the lab runs several times a day and a daily seed replayed the
   // same random rules (and the same refinements of unchanged parents) in every round after the first
   const rnd = mulberry(Math.floor(NOW / 60000) * 1000 + k);
@@ -625,6 +628,9 @@ function merge() {
   qual.sort((a, b) => yearlyQ(b) - yearlyQ(a)).slice(0, 600).forEach((e) => keep.add(e.id));
   qual.filter((e) => e.m.live.days >= 7 && e.m.live.sumR >= 0).forEach((e) => keep.add(e.id));
   all.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score).slice(0, 300).forEach((e) => keep.add(e.id));
+  // on 5-minute candles, the 40 best rules already trading 50 times a day, even losing ones: seeds
+  // for the search to refine (no rule that fast makes money at first)
+  if (BAR > 1) all.filter((e) => e.m.perDay >= SCALP_PER_DAY).sort((a, b) => b.m.score - a.m.score).slice(0, 40).forEach((e) => keep.add(e.id));
   state.entries = all.filter((e) => keep.has(e.id)).sort((a, b) => b.m.score - a.m.score);
   state.nights++;
   state.tried += tried;
@@ -667,6 +673,17 @@ function merge() {
     head,
     ...state.entries.filter((e) => e.status === "candidate").slice(0, 10).map(row),
     "",
+    ...(BAR > 1
+      ? [
+          `## Les plus proches du but : au moins ${SCALP_PER_DAY} trades par jour`,
+          "",
+          "Les meilleures avant 2025 parmi celles qui tradent assez souvent, gagnantes ou non : c'est d'elles que la recherche part pour en trouver une qui gagne.",
+          "",
+          head,
+          ...state.entries.filter((e) => e.m.perDay >= SCALP_PER_DAY).sort((a, b) => b.m.score - a.m.score).slice(0, 10).map(row),
+          "",
+        ]
+      : []),
   ].join("\n");
   writeFileSync(opt("report", "scalp.md"), md);
   console.log(md);
