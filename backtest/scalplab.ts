@@ -41,7 +41,26 @@ const us = (ms: number) => {
   const y = new Date(ms).getUTCFullYear();
   return ms >= nthSunday(y, 2, 2) + 7 * 3600e3 && ms < nthSunday(y, 10, 1) + 6 * 3600e3 ? -4 : -5;
 };
-const raw = JSON.parse(readFileSync(opt("m1", "xau_m1.json"), "utf8")) as number[][];
+// --bar 5: the same rules on 5-minute candles, the demo bot's size (the owner's choice, 30/12: a
+// 5-minute scalp trading at least 50 times a day); lengths given in minutes keep their meaning
+const BAR = Number(opt("bar", "1"));
+const toBars = (rows: number[][], m: number) => {
+  const out: number[][] = [];
+  let cur: number[] | null = null, n = 0;
+  for (const r of rows) {
+    const t = Math.floor(r[0] / (60 * m)) * 60 * m;
+    if (!cur || cur[0] !== t) {
+      if (cur) (cur[5] /= n), out.push(cur);
+      cur = [t, r[1], r[2], r[3], r[4], Math.max(0, r[5])];
+      n = 1;
+    } else (cur[2] = Math.max(cur[2], r[2])), (cur[3] = Math.min(cur[3], r[3])), (cur[4] = r[4]), (cur[5] += Math.max(0, r[5])), n++;
+  }
+  if (cur) (cur[5] /= n), out.push(cur);
+  return out; // the spread of a candle: the average of its minutes
+};
+const bars = (min: number) => Math.max(1, Math.round(min / BAR)); // a length in minutes, in candles
+const raw0 = JSON.parse(readFileSync(opt("m1", "xau_m1.json"), "utf8")) as number[][];
+const raw = BAR > 1 ? toBars(raw0, BAR) : raw0;
 const N = raw.length;
 const T = new Float64Array(N), O = new Float64Array(N), H = new Float64Array(N), L = new Float64Array(N), C = new Float64Array(N), S0 = new Float64Array(N);
 raw.forEach((r, i) => ((T[i] = r[0]), (O[i] = r[1]), (H[i] = r[2]), (L[i] = r[3]), (C[i] = r[4]), (S0[i] = Math.max(0, r[5]))));
@@ -53,12 +72,13 @@ for (let i = 0; i < N; i++) {
   LON[i] = lon.getUTCHours() * 60 + lon.getUTCMinutes();
   NY[i] = ny.getUTCHours() * 60 + ny.getUTCMinutes();
   DAYN[i] = Math.floor((ms + us(ms) * 3600e3 + 7 * 3600e3) / 864e5);
-  GAP[i] = i > 0 && T[i] - T[i - 1] > 300 ? 1 : 0;
+  GAP[i] = i > 0 && T[i] - T[i - 1] > (BAR > 1 ? 3 * 60 * BAR : 300) ? 1 : 0;
 }
 const ATR = new Float64Array(N);
-for (let i = 1; i < N; i++) ATR[i] = ATR[i - 1] + (Math.max(H[i] - L[i], Math.abs(H[i] - C[i - 1]), Math.abs(L[i] - C[i - 1])) - ATR[i - 1]) / 60;
+for (let i = 1; i < N; i++) ATR[i] = ATR[i - 1] + (Math.max(H[i] - L[i], Math.abs(H[i] - C[i - 1]), Math.abs(L[i] - C[i - 1])) - ATR[i - 1]) / bars(60);
 const emaCache = new Map<number, Float64Array>();
-const EMA = (n: number) => {
+const EMA = (nMin: number) => {
+  const n = BAR > 1 ? Math.max(2, bars(nMin)) : nMin;
   if (!emaCache.has(n)) {
     const out = new Float64Array(N);
     const k = 2 / (n + 1);
@@ -157,6 +177,10 @@ const OPTIONS = {
   ladderTarget: [0.5, 1, 2, 3, 5],
   ladderMaxMin: [60, 120, 240, 480, -1],
 };
+// on 5-minute candles the owner wants a scalp around the clock, at least 50 trades a trading day:
+// any hour (or London + New York), and short holds (one trade at a time leaves under half an hour each)
+const SCALP_PER_DAY = 50;
+if (BAR > 1) Object.assign(OPTIONS, { when: [0, 0, 0, 1], maxMin: [10, 15, 20, 30, 60] });
 const randomLadder = (rnd: () => number) => [pick(rnd, OPTIONS.ladderN), pick(rnd, OPTIONS.ladderStep), pick(rnd, OPTIONS.ladderTarget)];
 const WHEN = ["toutes heures", "Londres + New York", "chevauchement", "Londres", "New York"];
 const TREND = ["sans tendance", "avec la tendance 4 h", "avec la tendance du jour", "avec la position de l'IA 2 h"];
@@ -252,9 +276,9 @@ function makeSignal(r: SRule): Signal {
     }
     case "sweep":
       return (i) => {
-        if (i < p[0] + 1) return 0;
+        if (i < bars(p[0]) + 1) return 0;
         let hi = -Infinity, lo = Infinity;
-        for (let j = i - p[0]; j < i; j++) (hi = Math.max(hi, H[j])), (lo = Math.min(lo, L[j]));
+        for (let j = i - bars(p[0]); j < i; j++) (hi = Math.max(hi, H[j])), (lo = Math.min(lo, L[j]));
         return H[i] > hi && C[i] < hi && C[i] < O[i] ? -1 : L[i] < lo && C[i] > lo && C[i] > O[i] ? 1 : 0;
       };
     case "elder":
@@ -269,7 +293,7 @@ function makeSignal(r: SRule): Signal {
         if (p[0] === 2) {
           if (i < 16) return 0;
           let lo = Infinity, hi = -Infinity;
-          for (let j = i - 15; j < i; j++) (lo = Math.min(lo, L[j])), (hi = Math.max(hi, H[j]));
+          for (let j = i - bars(15); j < i; j++) (lo = Math.min(lo, L[j])), (hi = Math.max(hi, H[j]));
           return (d === 1 ? L[i] < lo && C[i] > lo : H[i] > hi && C[i] < hi) ? d : 0;
         }
         return T[i] % 900 === 0 ? d : 0;
@@ -284,7 +308,7 @@ function trendOk(t: number, i: number, d: number) {
   if (t === 0) return true;
   if (t === 1) {
     const e = EMA(240);
-    return d * (C[i] - e[i]) > 0 && d * (e[i] - e[Math.max(0, i - 60)]) > 0;
+    return d * (C[i] - e[i]) > 0 && d * (e[i] - e[Math.max(0, i - bars(60))]) > 0;
   }
   if (t === 2) return d * (C[i] - EMA(1200)[i]) > 0;
   return AIDIR[i] === d;
@@ -330,7 +354,7 @@ export function run(r: SRule): Res[] {
   if ((r.method === "ia" || r.trend === 3 || r.maxMin < 0) && !aiReady) return [];
   const sig = makeSignal(r);
   const out: Res[] = [];
-  for (let i = 1500; i < N - 2; i++) {
+  for (let i = bars(1500); i < N - 2; i++) {
     const d = sig(i);
     if (!d || GAP[i + 1] || S[i] > r.maxSpread || ATR[i] < r.minAtr || !whenOk(r.when, i) || !trendOk(r.trend, i, d)) continue;
     if (r.ladder) {
@@ -447,7 +471,7 @@ function statusOf(m: Metrics): Entry["status"] {
   const qualified =
     m.score > 0 &&
     m.train.pf >= 1.15 &&
-    m.train.n >= 100 * (m.train.days / 365) &&
+    m.train.n >= (BAR > 1 ? SCALP_PER_DAY * m.train.days * (5 / 7) : 100 * (m.train.days / 365)) &&
     posHalves >= Math.ceil(m.halves.length * 0.6) &&
     m.valid.sumR > 0 &&
     m.valid.pf >= 1.1 &&
@@ -476,8 +500,9 @@ function mulberry(seed: number) {
 const pick = <X>(rnd: () => number, xs: readonly X[]) => xs[Math.floor(rnd() * xs.length)];
 // a third of the new rules are ladders (the owner's idea: up to 10 small positions on one signal)
 function randomRule(rnd: () => number): SRule {
-  const method = pick(rnd, Object.keys(METHODS));
-  if (rnd() < 0.33)
+  // on 5-minute candles: no Elder screen (built on minutes), no ladder (they hold for hours)
+  const method = pick(rnd, Object.keys(METHODS).filter((k) => BAR === 1 || k !== "elder"));
+  if (BAR === 1 && rnd() < 0.33)
     return {
       method,
       p: METHODS[method].params.map((ps) => pick(rnd, ps)),
@@ -546,14 +571,16 @@ async function worker() {
   // the minute prices' span and count and, for the 2-hour AI, the M15 files' sizes; bump its leading
   // number when judge() or statusOf() change
   const dir = args.includes("--data") ? opt("data", "backtest/data") : "";
-  const key = `1|${T[0]}|${T[N - 1]}|${N}|` + (dir ? readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => `${f}:${statSync(join(dir, f)).size}`).join(",") : "");
+  const key = `1|${BAR}|${T[0]}|${T[N - 1]}|${N}|` + (dir ? readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => `${f}:${statSync(join(dir, f)).size}`).join(",") : "");
   state.entries.filter((e) => (e.status === "qualifiée" || e.status === "confirmée") && e.checkedOn !== key).filter((_e, i) => i % W === k).forEach((e) => {
     const m = judge(e.rule, e.foundAt, true);
     write({ ...e, m, status: statusOf(m), checkedAt: NOW, checkedOn: key });
   });
   // 2. search: half random, half refinements of the best
   const seen = new Set(state.entries.map((e) => e.id));
-  const parents = state.entries.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score).slice(0, 40);
+  // on 5-minute candles, those already trading 50 times a day are refined first
+  const fast = (e: Entry) => Number(BAR > 1 && e.m.perDay >= SCALP_PER_DAY);
+  const parents = state.entries.filter((e) => e.status !== "rejetée").sort((a, b) => fast(b) - fast(a) || b.m.score - a.m.score).slice(0, 40);
   // seeded by the minute, not the day: the lab runs several times a day and a daily seed replayed the
   // same random rules (and the same refinements of unchanged parents) in every round after the first
   const rnd = mulberry(Math.floor(NOW / 60000) * 1000 + k);
@@ -613,11 +640,11 @@ function merge() {
   const head = "| Règle | Statut | Trades/jour | Avant 2025 | 2025 → découverte | En direct | Pire repli | Écart ×1,5 | Réglages |\n|---|---|---|---|---|---|---|---|---|";
   const d = (t: number) => new Date(t * 1000).toISOString().slice(0, 10);
   const md = [
-    `# Labo scalping AURUM : nuit ${state.nights}`,
+    `# Labo ${BAR > 1 ? `scalp ${BAR} min` : "scalping"} AURUM : nuit ${state.nights}`,
     "",
-    `Données : or minute par minute du ${d(T[0])} au ${d(T[N - 1])}, écart réel de chaque minute. Cette nuit : ${tried} règles essayées ; depuis le début : ${state.tried}. Qualifiées : ${qualified.length}. Confirmées : ${confirmed.length}.`,
+    `Données : or ${BAR > 1 ? `en bougies ${BAR} min (écart moyen réel de leurs minutes)` : "minute par minute (écart réel de chaque minute)"} du ${d(T[0])} au ${d(T[N - 1])}. Cette nuit : ${tried} règles essayées ; depuis le début : ${state.tried}. Qualifiées : ${qualified.length}. Confirmées : ${confirmed.length}.`,
     "",
-    "Méthode : classement avant 2025 seulement (au moins 100 trades par an, 60 % des semestres gagnants) ; qualifiée si 2025 → jour de découverte gagne aussi ; confirmée après au moins 30 jours et 20 trades sur des prix nouveaux avec au moins +2R de gain net, et encore gagnante avec un écart 50 % plus large ; retirée si elle perd 5R sur 20 trades nouveaux, ou 10R à tout moment.",
+    `Méthode : classement avant 2025 seulement (${BAR > 1 ? `au moins ${SCALP_PER_DAY} trades par jour de marché` : "au moins 100 trades par an"}, 60 % des semestres gagnants) ; qualifiée si 2025 → jour de découverte gagne aussi ; confirmée après au moins 30 jours et 20 trades sur des prix nouveaux avec au moins +2R de gain net, et encore gagnante avec un écart 50 % plus large ; retirée si elle perd 5R sur 20 trades nouveaux, ou 10R à tout moment.`,
     "",
     "## Champion du scalping",
     "",

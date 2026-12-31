@@ -78,6 +78,7 @@ jobs:
           if git fetch -q origin aurum-lab 2>/dev/null; then
             git show FETCH_HEAD:lab.json > state/lab.json
             git show FETCH_HEAD:scalp.json > state/scalp.json 2>/dev/null || rm -f state/scalp.json
+            git show FETCH_HEAD:scalp5.json > state/scalp5.json 2>/dev/null || rm -f state/scalp5.json
           else echo "premier passage du labo"; fi
       - uses: actions/upload-artifact@v4
         with:
@@ -164,6 +165,49 @@ jobs:
           name: scalp-${{ matrix.job }}
           path: s-*.jsonl
 
+  # the same scalping rules on 5-minute candles, at least 50 trades a day (the owner's choice, 30/12)
+  scalp5-search:
+    needs: [data, scalp-data]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        job: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - uses: actions/download-artifact@v4
+        with:
+          name: data
+          path: backtest/data
+      - uses: actions/download-artifact@v4
+        with:
+          name: m1
+          path: m1
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: state
+          path: state
+      - name: Search 5-minute scalping rules (3 at once)
+        env:
+          NODE_OPTIONS: --max-old-space-size=4000
+        run: |
+          npx -y tsx@4.19.2 --version >/dev/null
+          for j in 0 1 2; do
+            k=$(( ${{ matrix.job }} * 3 + j ))
+            npx -y tsx@4.19.2 backtest/scalplab.ts --wf --data backtest/data --m1 m1/xau_m1.json --bar 5 --state state/scalp5.json --worker $k --workers 6 --minutes 30 --cap 100000 --out s-$k.jsonl > slog-$k.txt 2>&1 &
+          done
+          wait
+          tail -n 3 slog-*.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: scalp5-${{ matrix.job }}
+          path: s-*.jsonl
   search:
     needs: [data, scalp-data]
     runs-on: ubuntu-latest
@@ -247,7 +291,7 @@ jobs:
           path: part-*.jsonl
 
   merge:
-    needs: [search, scalp-search]
+    needs: [search, scalp-search, scalp5-search]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -277,6 +321,11 @@ jobs:
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
+          pattern: scalp5-*
+          path: scalp5-parts
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
           name: m1
           path: m1
       - uses: actions/download-artifact@v4
@@ -295,6 +344,9 @@ jobs:
           if [ -f m1/xau_m1.json ]; then
             NODE_OPTIONS=--max-old-space-size=4000 npx -y tsx@4.19.2 backtest/scalplab.ts --merge scalp-parts --m1 m1/xau_m1.json --state state/scalp.json --report out/scalp.md
             cp state/scalp.json out/scalp.json
+            mkdir -p scalp5-parts
+            NODE_OPTIONS=--max-old-space-size=4000 npx -y tsx@4.19.2 backtest/scalplab.ts --merge scalp5-parts --bar 5 --m1 m1/xau_m1.json --state state/scalp5.json --report out/scalp5.md
+            cp state/scalp5.json out/scalp5.json
           fi
       - name: Publish
         run: |
@@ -302,6 +354,7 @@ jobs:
           git init -q -b aurum-lab
           git add lab.json lab.md champion.json race.json
           if [ -f scalp.json ]; then git add scalp.json scalp.md; fi
+          if [ -f scalp5.json ]; then git add scalp5.json scalp5.md; fi
           git -c user.name="AURUM bot" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "AURUM : labo du $(date -u +%Y-%m-%d)"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" aurum-lab
       - name: Restart the server if its chain broke
