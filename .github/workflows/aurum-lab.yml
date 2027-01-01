@@ -173,7 +173,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [0, 1]
+        job: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -199,7 +199,7 @@ jobs:
           npx -y tsx@4.19.2 --version >/dev/null
           for j in 0 1 2; do
             k=$(( ${{ matrix.job }} * 3 + j ))
-            npx -y tsx@4.19.2 backtest/scalplab.ts --wf --data backtest/data --m1 m1/xau_m1.json --bar 5 --state state/scalp5.json --worker $k --workers 6 --minutes 30 --cap 2000000 --out s-$k.jsonl > slog-$k.txt 2>&1 &
+            npx -y tsx@4.19.2 backtest/scalplab.ts --wf --data backtest/data --m1 m1/xau_m1.json --bar 5 --state state/scalp5.json --worker $k --workers 18 --minutes 30 --cap 2000000 --out s-$k.jsonl > slog-$k.txt 2>&1 &
           done
           wait
           tail -n 3 slog-*.txt
@@ -215,7 +215,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        job: [0, 1, 2, 3, 4, 5, 6, 7]
+        job: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -273,7 +273,7 @@ jobs:
             # 5-minute strategies only (the other sizes only when a machine lacks the 5-minute candles);
             # rules already on the board keep being judged whatever their size
             if [ -f backtest/data/xau_m5.json ]; then TFS="5"; else TFS="15,30,60,120,240"; fi
-            $TIME npx -y tsx@4.19.2 backtest/lab.ts --wf --data backtest/data --state state/lab.json --worker $k --workers 32 --minutes "$MINUTES" --tfs $TFS --out part-$k.jsonl > log-$k.txt 2>&1 &
+            $TIME npx -y tsx@4.19.2 backtest/lab.ts --wf --data backtest/data --state state/lab.json --worker $k --workers 16 --minutes "$MINUTES" --tfs $TFS --out part-$k.jsonl > log-$k.txt 2>&1 &
             PIDS="$PIDS $!"
           done
           wait $PIDS || true

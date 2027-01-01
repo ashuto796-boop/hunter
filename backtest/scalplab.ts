@@ -630,7 +630,19 @@ function merge() {
   all.filter((e) => e.status !== "rejetée").sort((a, b) => b.m.score - a.m.score).slice(0, 300).forEach((e) => keep.add(e.id));
   // on 5-minute candles, the 40 best rules already trading 50 times a day, even losing ones: seeds
   // for the search to refine (no rule that fast makes money at first)
-  if (BAR > 1) all.filter((e) => e.m.perDay >= SCALP_PER_DAY).sort((a, b) => b.m.score - a.m.score).slice(0, 40).forEach((e) => keep.add(e.id));
+  // (one per result: rules with the same trades before 2025 are copies of one idea)
+  if (BAR > 1) {
+    const seen5 = new Set<string>();
+    all
+      .filter((e) => e.m.perDay >= SCALP_PER_DAY)
+      .sort((a, b) => b.m.score - a.m.score)
+      .filter((e) => {
+        const f = `${e.m.train.n}|${e.m.train.sumR.toFixed(1)}`;
+        return !seen5.has(f) && !!seen5.add(f);
+      })
+      .slice(0, 40)
+      .forEach((e) => keep.add(e.id));
+  }
   state.entries = all.filter((e) => keep.has(e.id)).sort((a, b) => b.m.score - a.m.score);
   state.nights++;
   state.tried += tried;
