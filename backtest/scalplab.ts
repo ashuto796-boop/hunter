@@ -180,6 +180,7 @@ const OPTIONS = {
 // on 5-minute candles the owner wants a scalp around the clock, at least 50 trades a trading day:
 // any hour (or London + New York), and short holds (one trade at a time leaves under half an hour each)
 const SCALP_PER_DAY = 50;
+const PACES = [5, 10, 20, SCALP_PER_DAY]; // trades a day: the bands the 5-minute report compares
 if (BAR > 1) Object.assign(OPTIONS, { when: [0, 0, 0, 1], maxMin: [10, 15, 20, 30, 60] });
 const randomLadder = (rnd: () => number) => [pick(rnd, OPTIONS.ladderN), pick(rnd, OPTIONS.ladderStep), pick(rnd, OPTIONS.ladderTarget)];
 const WHEN = ["toutes heures", "Londres + New York", "chevauchement", "Londres", "New York"];
@@ -631,17 +632,17 @@ function merge() {
   // on 5-minute candles, the 40 best rules already trading 50 times a day, even losing ones: seeds
   // for the search to refine (no rule that fast makes money at first)
   // (one per result: rules with the same trades before 2025 are copies of one idea)
+  // ...and the 20 best of each pace band below it (5, 10, 20 a day), so the report shows how far
+  // each pace is from making money: the owner chooses the pace knowing the price of it
   if (BAR > 1) {
     const seen5 = new Set<string>();
-    all
-      .filter((e) => e.m.perDay >= SCALP_PER_DAY)
-      .sort((a, b) => b.m.score - a.m.score)
-      .filter((e) => {
-        const f = `${e.m.train.n}|${e.m.train.sumR.toFixed(1)}`;
-        return !seen5.has(f) && !!seen5.add(f);
-      })
-      .slice(0, 40)
-      .forEach((e) => keep.add(e.id));
+    const distinct = (e: Entry) => {
+      const f = `${e.m.train.n}|${e.m.train.sumR.toFixed(1)}`;
+      return !seen5.has(f) && !!seen5.add(f);
+    };
+    all.filter((e) => e.m.perDay >= SCALP_PER_DAY).sort((a, b) => b.m.score - a.m.score).filter(distinct).slice(0, 40).forEach((e) => keep.add(e.id));
+    for (const [lo, hi] of PACES.slice(0, -1).map((p, i) => [p, PACES[i + 1]]))
+      all.filter((e) => e.m.perDay >= lo && e.m.perDay < hi).sort((a, b) => b.m.score - a.m.score).filter(distinct).slice(0, 20).forEach((e) => keep.add(e.id));
   }
   state.entries = all.filter((e) => keep.has(e.id)).sort((a, b) => b.m.score - a.m.score);
   state.nights++;
@@ -693,6 +694,21 @@ function merge() {
           "",
           head,
           ...state.entries.filter((e) => e.m.perDay >= SCALP_PER_DAY).sort((a, b) => b.m.score - a.m.score).slice(0, 10).map(row),
+          "",
+          "## Le prix de la fréquence",
+          "",
+          "La meilleure règle avant 2025 selon le nombre de trades par jour : plus on trade souvent, plus l'écart payé à chaque trade pèse.",
+          "",
+          "| Trades par jour | Règle | Statut | Trades/jour | Avant 2025 | 2025 → découverte | Réglages |",
+          "|---|---|---|---|---|---|---|",
+          ...PACES.map((lo, i) => {
+            const hi = PACES[i + 1] ?? Infinity;
+            const e = state.entries.filter((x) => x.m.perDay >= lo && x.m.perDay < hi).sort((a, b) => b.m.score - a.m.score)[0];
+            const band = hi === Infinity ? `${lo} ou plus` : `${lo} à ${hi}`;
+            return e
+              ? `| ${band} | ${e.id} | ${e.status} | ${e.m.perDay.toFixed(1)} | ${fR(e.m.train.sumR)} (pf ${e.m.train.pf.toFixed(2)}) | ${fR(e.m.valid.sumR)} (pf ${e.m.valid.pf.toFixed(2)}) | ${describe(e.rule)} |`
+              : `| ${band} | — | | | | | pas encore de règle à ce rythme |`;
+          }),
           "",
         ]
       : []),
